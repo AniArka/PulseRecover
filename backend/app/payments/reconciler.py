@@ -7,6 +7,7 @@ reconciliation rather than allowing unsafe customer-facing actions.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,7 +15,7 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.db.models import AuditLog, Order, Payment
+from backend.app.db.models import Action, AuditLog, Order, Payment
 from backend.app.payments.normalizer import NormalizedPaymentEvent
 
 # Precedence rank for payment statuses. Higher rank wins on out-of-order delivery.
@@ -65,12 +66,35 @@ def _add_audit(
     )
 
 
-def _find_or_create_order(db: Session, evt: NormalizedPaymentEvent) -> Order:
+def _find_or_create_order(
+    db: Session,
+    evt: NormalizedPaymentEvent,
+    existing_payment: Payment | None = None,
+) -> Order:
     order = None
-    if evt.provider_order_id:
+    if existing_payment is not None:
+        order = db.get(Order, existing_payment.order_id)
+    if order is None and evt.provider_order_id:
         order = db.scalar(select(Order).where(Order.provider_order_id == evt.provider_order_id))
     if order is None and evt.reference_id:
         order = db.scalar(select(Order).where(Order.reference_id == evt.reference_id))
+    if order is None and evt.reference_id:
+        order = db.get(Order, evt.reference_id)
+    # Map recovery Payment Link ID or `<order_id>_s<step>` reference back through actions table
+    if order is None and evt.payment_link_id:
+        action = db.scalar(select(Action).where(Action.link_id == evt.payment_link_id))
+        if action is not None:
+            order = db.get(Order, action.order_id)
+    if order is None and evt.reference_id:
+        m = re.match(r"^(ord_[a-f0-9]+)_s\d+$", evt.reference_id)
+        if m:
+            order = db.get(Order, m.group(1))
+        else:
+            action = db.scalar(
+                select(Action).where(Action.idempotency_key == evt.reference_id.replace("_s", ":step_"))
+            )
+            if action is not None:
+                order = db.get(Order, action.order_id)
 
     if order is not None:
         if evt.provider_order_id and not order.provider_order_id:
@@ -97,10 +121,10 @@ def apply_payment_event(
     provider_fetcher: ProviderStateFetcher | None = None,
 ) -> ReconcileResult:
     """Apply a normalized payment event to Order and Payment state idempotently."""
-    order = _find_or_create_order(db, evt)
     payment = db.scalar(
         select(Payment).where(Payment.provider_payment_id == evt.provider_payment_id)
     )
+    order = _find_or_create_order(db, evt, existing_payment=payment)
 
     if payment is None:
         payment = Payment(
@@ -249,6 +273,15 @@ def _sync_order_from_payment(
     if payment.status == "CAPTURED":
         order.status = "paid"
         order.recovery_status = "completed"
+        pending_actions = db.scalars(
+            select(Action).where(
+                Action.order_id == order.id,
+                Action.status.in_(["pending", "pending_approval", "held"]),
+            )
+        ).all()
+        for act in pending_actions:
+            act.status = "blocked"
+            act.decision_reason = "Order paid; pending recovery stopped"
         _add_audit(
             db,
             object_type="order",

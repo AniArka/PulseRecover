@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 
@@ -23,6 +24,7 @@ class NormalizedPaymentEvent:
     provider_payment_id: str
     provider_order_id: str | None
     reference_id: str | None
+    payment_link_id: str | None
     amount: int
     currency: str
     target_status: str
@@ -60,23 +62,35 @@ def normalize_payment_event(
     if source == "simulator":
         entity = payload.get("payment", payload)
         order_entity = payload.get("order", {})
+        plink_entity = payload.get("payment_link", {})
     else:
         inner = payload.get("payload", payload)
         entity = inner.get("payment", {}).get("entity", {})
         order_entity = inner.get("order", {}).get("entity", {})
+        plink_entity = inner.get("payment_link", {}).get("entity", {})
         if not entity and event_type == "payment_link.paid":
-            plink = inner.get("payment_link", {}).get("entity", {})
-            payments = plink.get("payments") or []
+            payments = plink_entity.get("payments") or []
             if payments:
                 entity = payments[0]
-            order_entity = {"id": plink.get("order_id"), "receipt": plink.get("reference_id")}
+            order_entity = {"id": plink_entity.get("order_id"), "receipt": plink_entity.get("reference_id")}
 
     provider_payment_id = entity.get("id") or entity.get("payment_id")
     if not provider_payment_id:
         return None
 
-    provider_order_id = entity.get("order_id") or order_entity.get("id")
-    reference_id = entity.get("reference_id") or order_entity.get("receipt")
+    provider_order_id = entity.get("order_id") or order_entity.get("id") or plink_entity.get("order_id")
+    reference_id = (
+        entity.get("reference_id")
+        or order_entity.get("receipt")
+        or plink_entity.get("reference_id")
+    )
+    payment_link_id = entity.get("payment_link_id") or plink_entity.get("id")
+    if not payment_link_id:
+        desc = entity.get("description")
+        if isinstance(desc, str):
+            m = re.match(r"^#([A-Za-z0-9]+)$", desc.strip())
+            if m:
+                payment_link_id = f"plink_{m.group(1)}"
 
     segment_fields: dict[str, Any] = {}
     method = entity.get("method")
@@ -105,7 +119,8 @@ def normalize_payment_event(
         provider_payment_id=provider_payment_id,
         provider_order_id=provider_order_id,
         reference_id=reference_id,
-        amount=int(entity.get("amount") or order_entity.get("amount") or 0),
+        payment_link_id=payment_link_id,
+        amount=int(entity.get("amount") or order_entity.get("amount") or plink_entity.get("amount") or 0),
         currency=str(entity.get("currency") or order_entity.get("currency") or "INR"),
         target_status=target_status,
         method=method,
