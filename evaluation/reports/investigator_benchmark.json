@@ -1,0 +1,65 @@
+{
+  "heldout_incident_count": 120,
+  "rules_only": {
+    "count": 120,
+    "accuracy": 1.0,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.0,
+    "fallback_rate": 0.0,
+    "mean_tool_calls": 4.0,
+    "mean_latency_ms": 0.031,
+    "total_cost_usd": 0.0,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "bank_degradation": 30
+      },
+      "upi_flow_degradation": {
+        "upi_flow_degradation": 15
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 15
+      },
+      "customer_side_spike": {
+        "customer_side_spike": 15
+      },
+      "no_incident": {
+        "no_incident": 15
+      },
+      "unclear": {
+        "unclear": 30
+      }
+    }
+  },
+  "simulated_bounded_llm": {
+    "count": 120,
+    "accuracy": 1.0,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.05,
+    "fallback_rate": 0.05,
+    "mean_tool_calls": 4.95,
+    "mean_latency_ms": 0.054,
+    "total_cost_usd": 0.1368,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "bank_degradation": 30
+      },
+      "upi_flow_degradation": {
+        "upi_flow_degradation": 15
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 15
+      },
+      "customer_side_spike": {
+        "customer_side_spike": 15
+      },
+      "no_incident": {
+        "no_incident": 15
+      },
+      "unclear": {
+        "unclear": 30
+      }
+    }
+  },
+  "accuracy_winner": "rules_only",
+  "note": "Offline benchmark compares deterministic rules-only vs simulated bounded LLM with evidence-ID validation."
+}
