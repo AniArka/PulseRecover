@@ -333,9 +333,91 @@ export default function App() {
 
           <div className="card">
             <h3><span className="badge ai">AI HYPOTHESIS</span> Investigation & Evidence</h3>
-            {selectedIncident?.incident?.evidence?.investigation ? (
-              <pre>{JSON.stringify(selectedIncident.incident.evidence.investigation, null, 2)}</pre>
-            ) : (
+            {selectedIncident?.incident?.evidence?.investigation ? (() => {
+              const inv = selectedIncident.incident.evidence.investigation;
+              const out = inv.output || {};
+              const confPct = Math.round((out.confidence || 0) * 100);
+              const modeLabel =
+                inv.classifier_mode === "llm"
+                  ? `LIVE LLM · ${inv.model_version}`
+                  : inv.classifier_mode === "rules_fallback"
+                  ? `RULES FALLBACK · ${inv.model_version}`
+                  : `RULES ONLY · ${inv.model_version}`;
+              return (
+                <div className="hyp-box">
+                  <div className="hyp-header">
+                    <span className="hyp-cause">{out.cause}</span>
+                    <span className={`badge ${inv.classifier_mode === "llm" ? "ai" : "pending"}`}>
+                      {modeLabel}
+                    </span>
+                  </div>
+
+                  <div className="card-label">
+                    Confidence: <strong>{confPct}%</strong> &middot; Advisory Hint:{" "}
+                    <code>{out.recommended_hint}</code> (policy engine decides)
+                  </div>
+                  <div className="conf-bar-wrap">
+                    <div className="conf-bar-fill" style={{ width: `${confPct}%` }} />
+                  </div>
+
+                  <div className="card-label">
+                    Verified Supporting Evidence ({(out.supporting_evidence_ids || []).length}):
+                  </div>
+                  <div className="pill-row">
+                    {(out.supporting_evidence_ids || []).map((evId) => (
+                      <span key={evId} className="badge fact">{evId}</span>
+                    ))}
+                  </div>
+
+                  {(out.contradictory_evidence_ids || []).length > 0 && (
+                    <>
+                      <div className="card-label">Contradictory Evidence:</div>
+                      <div className="pill-row">
+                        {out.contradictory_evidence_ids.map((evId) => (
+                          <span key={evId} className="badge danger">{evId}</span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {(out.unknowns || []).length > 0 && (
+                    <>
+                      <div className="card-label">Unknowns:</div>
+                      <div className="pill-row">
+                        {out.unknowns.map((u) => (
+                          <span key={u} className="badge pending">{u}</span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {inv.fallback_reason && (
+                    <div className="card-label" style={{ color: "#fcd34d" }}>
+                      Fallback reason: <code>{inv.fallback_reason}</code>
+                    </div>
+                  )}
+
+                  <div className="telemetry">
+                    <div><span>Tool Calls</span><strong>{inv.tool_calls_used} / 6</strong></div>
+                    <div><span>Latency</span><strong>{Math.round(inv.latency_ms)} ms</strong></div>
+                    <div><span>Est. Cost</span><strong>${Number(inv.estimated_cost_usd || 0).toFixed(6)}</strong></div>
+                    <div>
+                      <span>Human Review</span>
+                      <strong>{out.human_review_required ? "Required" : "No"}</strong>
+                    </div>
+                    <div>
+                      <span>Evidence Valid</span>
+                      <strong>{inv.evidence_valid ? "Verified" : "Rejected"}</strong>
+                    </div>
+                  </div>
+
+                  <details className="raw-json">
+                    <summary>Show raw investigation JSON</summary>
+                    <pre>{JSON.stringify(inv, null, 2)}</pre>
+                  </details>
+                </div>
+              );
+            })() : (
               <div>
                 <p>Not investigated yet.</p>
                 {selectedIncident && (
