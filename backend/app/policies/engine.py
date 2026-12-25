@@ -1,6 +1,7 @@
-"""Deterministic 14-priority recovery policy engine.
+"""Deterministic strictly-ordered priority recovery policy engine.
 
-Evaluates rules strictly in priority order; first match wins.
+Evaluates rules strictly in priority order; first match wins, and every rule
+returns a unique priority matching its exact evaluation order (1..19).
 The AI investigator may supply a validated cause label or uncertainty flags,
 but never authorizes actions outside this deterministic table.
 """
@@ -69,7 +70,7 @@ class PolicyDecision:
 
 
 def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> PolicyDecision:
-    """Evaluate the 14-priority deterministic policy table; first match wins."""
+    """Evaluate the deterministic priority policy table (priorities 1..19); first match wins."""
     cfg = cfg or PolicyConfig()
     high_value = inp.amount_paise >= cfg.high_value_approval_threshold_paise
 
@@ -110,13 +111,13 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
             6, PolicyAction.STOP_WINDOW_EXPIRED, "48h recovery window expired; exhausted", False
         )
 
-    # Global kill switch (after terminal/safety stops, before any outbound/new action)
+    # 7. Global kill switch (after terminal/safety stops, before any outbound/new action)
     if inp.kill_switch_enabled:
         return PolicyDecision(
-            6, PolicyAction.STOP_KILL_SWITCH, "Global kill switch enabled; execution paused", False
+            7, PolicyAction.STOP_KILL_SWITCH, "Global kill switch enabled; execution paused", False
         )
 
-    # 7. Merchant integration error supported by observable evidence or validated diagnosis
+    # 8. Merchant integration error supported by observable evidence or validated diagnosis
     is_merchant_error = (
         inp.diagnosed_cause == "merchant_integration_error"
         or inp.error_source == "merchant"
@@ -124,44 +125,44 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
     )
     if is_merchant_error:
         return PolicyDecision(
-            7,
+            8,
             PolicyAction.ALERT_MERCHANT_HOLD,
             "Merchant integration error; alert merchant and hold customer nudges",
             False,
         )
 
-    # Uncertainty / contradictory evidence escalates to human review without contacting customer
+    # 9. Uncertainty / contradictory evidence escalates to human review without contacting customer
     # (Merchant approval overrides ONLY this uncertainty check, never safety/consent/quiet-hours/limits)
     if inp.diagnosis_uncertain and not inp.approved_by_merchant:
         return PolicyDecision(
-            14,
+            9,
             PolicyAction.HUMAN_REVIEW_NO_CONTACT,
             "Diagnosis has unknowns or contradictory evidence; hold for human review",
             False,
             requires_approval=True,
         )
 
-    # 8. Quiet hours
+    # 10. Quiet hours
     if cfg.is_quiet_hours(inp.now_utc):
         return PolicyDecision(
-            8,
+            10,
             PolicyAction.DEFER_QUIET_HOURS,
             "Quiet hours in merchant timezone; defer until permitted window",
             False,
             defer_until=cfg.next_permitted_time(inp.now_utc),
         )
 
-    # 9. Insufficient funds (at most one later reminder; never offer alt route as a fix)
+    # 11-12. Insufficient funds (at most one later reminder; never offer alt route as a fix)
     if inp.error_reason == "insufficient_funds":
         if inp.messages_sent_48h >= cfg.max_insufficient_funds_reminders:
             return PolicyDecision(
-                9,
+                11,
                 PolicyAction.STOP_CONTACT_LIMIT,
                 "Insufficient-funds reminder limit (1) reached",
                 False,
             )
         return PolicyDecision(
-            9,
+            12,
             PolicyAction.SEND_REMINDER_LINK,
             "Insufficient funds; send at most one later Standard Payment Link reminder",
             True,
@@ -169,10 +170,10 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
             suggested_method="standard_link",
         )
 
-    # 10. Active incident and verified healthy alternative method available
+    # 13. Active incident and verified healthy alternative method available
     if inp.active_incident and inp.healthy_alternative_available:
         return PolicyDecision(
-            10,
+            13,
             PolicyAction.OFFER_ALTERNATIVE_METHOD,
             f"Active incident; offer healthy alternative ({inp.alternative_method or 'standard_link'})",
             True,
@@ -180,12 +181,12 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
             suggested_method=inp.alternative_method or "standard_link",
         )
 
-    # 11. Active incident and no healthy alternative known
+    # 14-16. Active incident and no healthy alternative known
     if inp.active_incident and not inp.healthy_alternative_available:
         if inp.hours_since_failure >= cfg.max_hold_hours:
             if inp.approved_by_merchant:
                 return PolicyDecision(
-                    11,
+                    14,
                     PolicyAction.OFFER_STANDARD_LINK,
                     "Max hold time exceeded and merchant approved; offer Standard Payment Link",
                     True,
@@ -193,23 +194,23 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
                     suggested_method="standard_link",
                 )
             return PolicyDecision(
-                11,
+                15,
                 PolicyAction.HUMAN_REVIEW_NO_CONTACT,
                 f"Active incident hold exceeded {cfg.max_hold_hours}h max hold; escalate to merchant review",
                 False,
                 requires_approval=True,
             )
         return PolicyDecision(
-            11,
+            16,
             PolicyAction.HOLD_UNTIL_RESOLUTION,
             "Active incident and no healthy alternative known; hold nudge until resolution",
             False,
         )
 
-    # 12. No active incident and order remains eligible
+    # 17. No active incident and order remains eligible
     if not inp.active_incident and not inp.incident_resolved:
         return PolicyDecision(
-            12,
+            17,
             PolicyAction.OFFER_STANDARD_LINK,
             "No active incident and order eligible; offer Standard Payment Link",
             True,
@@ -217,10 +218,10 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
             suggested_method="standard_link",
         )
 
-    # 13. Incident resolved and order remains eligible
+    # 18. Incident resolved and order remains eligible
     if inp.incident_resolved:
         return PolicyDecision(
-            13,
+            18,
             PolicyAction.OFFER_STANDARD_LINK,
             "Incident resolved and order eligible; offer Standard Payment Link",
             True,
@@ -228,5 +229,5 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
             suggested_method="standard_link",
         )
 
-    # 14. Otherwise
-    return PolicyDecision(14, PolicyAction.HUMAN_REVIEW_NO_CONTACT, "No matching automated rule", False)
+    # 19. Otherwise (defensive fallback)
+    return PolicyDecision(19, PolicyAction.HUMAN_REVIEW_NO_CONTACT, "No matching automated rule", False)

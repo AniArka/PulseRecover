@@ -52,41 +52,65 @@ def test_policy_priority_order_rules() -> None:
     d5 = evaluate_policy(_base_input(messages_sent_48h=2), cfg)
     assert d5.priority == 5 and d5.action == PolicyAction.STOP_CONTACT_LIMIT
 
-    # 6. Window expired & kill switch
-    d6 = evaluate_policy(_base_input(hours_since_failure=48.0), cfg)
+    # 6. Window expired beats 7. Kill switch
+    d6 = evaluate_policy(_base_input(hours_since_failure=48.0, kill_switch_enabled=True), cfg)
     assert d6.priority == 6 and d6.action == PolicyAction.STOP_WINDOW_EXPIRED
-    d_ks = evaluate_policy(_base_input(kill_switch_enabled=True), cfg)
-    assert d_ks.action == PolicyAction.STOP_KILL_SWITCH
+    d7_ks = evaluate_policy(_base_input(kill_switch_enabled=True, error_source="merchant"), cfg)
+    assert d7_ks.priority == 7 and d7_ks.action == PolicyAction.STOP_KILL_SWITCH
 
-    # 7. Merchant integration error
-    d7 = evaluate_policy(_base_input(error_source="merchant"), cfg)
-    assert d7.priority == 7 and d7.action == PolicyAction.ALERT_MERCHANT_HOLD
+    # 8. Merchant integration error beats 9. Uncertainty
+    d8 = evaluate_policy(_base_input(error_source="merchant", diagnosis_uncertain=True), cfg)
+    assert d8.priority == 8 and d8.action == PolicyAction.ALERT_MERCHANT_HOLD
 
-    # 8. Quiet hours (17:00 UTC = 22:30 IST)
-    d8 = evaluate_policy(_base_input(now_utc=datetime(2026, 1, 1, 17, 0, tzinfo=timezone.utc)), cfg)
-    assert d8.priority == 8 and d8.action == PolicyAction.DEFER_QUIET_HOURS
-    assert d8.defer_until is not None
+    # 9. Uncertain diagnosis beats 10. Quiet hours
+    quiet_utc = datetime(2026, 1, 1, 17, 0, tzinfo=timezone.utc)
+    d9 = evaluate_policy(_base_input(diagnosis_uncertain=True, now_utc=quiet_utc), cfg)
+    assert d9.priority == 9 and d9.action == PolicyAction.HUMAN_REVIEW_NO_CONTACT
 
-    # 9. Insufficient funds (max 1 reminder, no alt route)
-    d9_first = evaluate_policy(_base_input(error_reason="insufficient_funds", messages_sent_48h=0), cfg)
-    d9_second = evaluate_policy(_base_input(error_reason="insufficient_funds", messages_sent_48h=1), cfg)
-    assert d9_first.priority == 9 and d9_first.action == PolicyAction.SEND_REMINDER_LINK
-    assert d9_second.action == PolicyAction.STOP_CONTACT_LIMIT
+    # 10. Quiet hours (17:00 UTC = 22:30 IST) beats 11/12. Insufficient funds
+    d10 = evaluate_policy(_base_input(now_utc=quiet_utc, error_reason="insufficient_funds"), cfg)
+    assert d10.priority == 10 and d10.action == PolicyAction.DEFER_QUIET_HOURS
+    assert d10.defer_until is not None
 
-    # 10 & 11. Active incident with/without healthy alternative
-    d10 = evaluate_policy(
+    # 11-12. Insufficient funds (max 1 reminder, no alt route)
+    d11 = evaluate_policy(_base_input(error_reason="insufficient_funds", messages_sent_48h=1), cfg)
+    d12 = evaluate_policy(_base_input(error_reason="insufficient_funds", messages_sent_48h=0), cfg)
+    assert d11.priority == 11 and d11.action == PolicyAction.STOP_CONTACT_LIMIT
+    assert d12.priority == 12 and d12.action == PolicyAction.SEND_REMINDER_LINK
+
+    # 13 & 14-16. Active incident with/without healthy alternative
+    d13 = evaluate_policy(
         _base_input(active_incident=True, healthy_alternative_available=True, alternative_method="netbanking"),
         cfg,
     )
-    assert d10.priority == 10 and d10.action == PolicyAction.OFFER_ALTERNATIVE_METHOD
-    d11 = evaluate_policy(_base_input(active_incident=True, healthy_alternative_available=False), cfg)
-    assert d11.priority == 11 and d11.action == PolicyAction.HOLD_UNTIL_RESOLUTION
+    assert d13.priority == 13 and d13.action == PolicyAction.OFFER_ALTERNATIVE_METHOD
+    d14 = evaluate_policy(
+        _base_input(
+            active_incident=True,
+            healthy_alternative_available=False,
+            hours_since_failure=7.0,
+            approved_by_merchant=True,
+        ),
+        cfg,
+    )
+    assert d14.priority == 14 and d14.action == PolicyAction.OFFER_STANDARD_LINK
+    d15 = evaluate_policy(
+        _base_input(active_incident=True, healthy_alternative_available=False, hours_since_failure=7.0),
+        cfg,
+    )
+    assert d15.priority == 15 and d15.action == PolicyAction.HUMAN_REVIEW_NO_CONTACT
+    d16 = evaluate_policy(_base_input(active_incident=True, healthy_alternative_available=False), cfg)
+    assert d16.priority == 16 and d16.action == PolicyAction.HOLD_UNTIL_RESOLUTION
 
-    # 12 & 13. No active incident / resolved incident
-    d12 = evaluate_policy(_base_input(), cfg)
-    assert d12.priority == 12 and d12.action == PolicyAction.OFFER_STANDARD_LINK
-    d13 = evaluate_policy(_base_input(incident_resolved=True), cfg)
-    assert d13.priority == 13 and d13.action == PolicyAction.OFFER_STANDARD_LINK
+    # 17 & 18. No active incident / resolved incident
+    d17 = evaluate_policy(_base_input(), cfg)
+    assert d17.priority == 17 and d17.action == PolicyAction.OFFER_STANDARD_LINK
+    d18 = evaluate_policy(_base_input(incident_resolved=True), cfg)
+    assert d18.priority == 18 and d18.action == PolicyAction.OFFER_STANDARD_LINK
+
+    # Assert every rule produces a strictly unique priority matching evaluation order
+    priorities = [d1.priority, d2.priority, d3.priority, d4a.priority, d5.priority, d6.priority, d7_ks.priority, d8.priority, d9.priority, d10.priority, d11.priority, d12.priority, d13.priority, d14.priority, d15.priority, d16.priority, d17.priority, d18.priority]
+    assert priorities == list(range(1, 19))
 
     # High-value approval required
     d_hv = evaluate_policy(_base_input(amount_paise=450_000), cfg)
