@@ -9,23 +9,59 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.db.models import AuditLog, Incident, Payment
+from backend.app.db.models import AuditLog, Event, Incident, Payment
 from backend.app.incidents.detector import AttemptSample, detect_incidents
 from backend.app.incidents.detector_config import DetectorConfig
+from backend.app.incidents.downtime import (
+    NormalizedDowntimeSignal,
+    normalize_razorpay_downtime_webhook,
+)
 
 
 def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+def load_downtime_signals_from_events(db: Session) -> list[NormalizedDowntimeSignal]:
+    """Load and merge Razorpay payment.downtime.* webhook events from the Event ledger."""
+    events = db.scalars(
+        select(Event)
+        .where(Event.type.like("payment.downtime.%"))
+        .order_by(Event.received_at.asc())
+    ).all()
+    by_id: dict[str, NormalizedDowntimeSignal] = {}
+    for ev in events:
+        sig = normalize_razorpay_downtime_webhook(ev.payload_json)
+        if sig is None:
+            continue
+        prev = by_id.get(sig.downtime_id)
+        if prev is None:
+            by_id[sig.downtime_id] = sig
+        else:
+            by_id[sig.downtime_id] = NormalizedDowntimeSignal(
+                downtime_id=sig.downtime_id,
+                source=sig.source,
+                method=sig.method,
+                vpa_handle=sig.vpa_handle or prev.vpa_handle,
+                bank=sig.bank or prev.bank,
+                issuer=sig.issuer or prev.issuer,
+                started_at=min(prev.started_at, sig.started_at),
+                resolved_at=sig.resolved_at or prev.resolved_at,
+                severity=sig.severity,
+            )
+    return list(by_id.values())
+
+
 def sync_detected_incidents(
     db: Session,
     cfg: DetectorConfig | None = None,
 ) -> dict[str, Any]:
-    """Run causal detector over persisted Payments and sync open/resolved Incidents in DB."""
+    """Run causal detector over persisted Payments and downtime Events and sync Incidents in DB."""
     cfg = cfg or DetectorConfig()
     payments = db.scalars(select(Payment)).all()
-    if not payments:
+    downtimes = load_downtime_signals_from_events(db)
+
+    if not payments and not downtimes:
         return {"detected": 0, "resolved": 0, "incident_ids": [], "resolved_ids": []}
 
     samples: list[AttemptSample] = []
@@ -48,9 +84,17 @@ def sync_detected_incidents(
         )
 
     samples.sort(key=lambda s: s.timestamp)
-    start_t = samples[0].timestamp
-    end_t = samples[-1].timestamp + timedelta(minutes=cfg.step_minutes)
-    summary = detect_incidents(samples, [], start_t, end_t, cfg=cfg)
+    time_candidates: list[datetime] = []
+    if samples:
+        time_candidates.extend([samples[0].timestamp, samples[-1].timestamp])
+    for dt in downtimes:
+        time_candidates.append(dt.started_at)
+        if dt.resolved_at is not None:
+            time_candidates.append(dt.resolved_at)
+
+    start_t = min(time_candidates) - timedelta(minutes=cfg.step_minutes)
+    end_t = max(time_candidates) + timedelta(minutes=cfg.step_minutes)
+    summary = detect_incidents(samples, downtimes, start_t, end_t, cfg=cfg)
 
     existing_incidents = db.scalars(select(Incident)).all()
     created_ids: list[str] = []
@@ -67,7 +111,6 @@ def sync_detected_incidents(
                 break
 
         if match is not None:
-            # Preserve any existing investigation payload while refreshing stats/resolution
             merged_ev = dict(match.evidence_json or {})
             existing_inv = merged_ev.get("investigation")
             merged_ev.update(det.evidence)
@@ -86,7 +129,7 @@ def sync_detected_incidents(
                         object_type="incident",
                         object_id=match.id,
                         decision="incident_resolved",
-                        reason=f"Segment {det.segment} returned to normal for {cfg.resolve_normal_windows} windows",
+                        reason=f"Segment {det.segment} resolved",
                     )
                 )
             continue
@@ -110,7 +153,7 @@ def sync_detected_incidents(
                 object_type="incident",
                 object_id=inc.id,
                 decision="incident_opened" if det.status == "open" else "incident_detected_resolved",
-                reason=f"Detected anomaly on {det.segment}",
+                reason=f"Detected incident on {det.segment} via {det.signal_types}",
             )
         )
 

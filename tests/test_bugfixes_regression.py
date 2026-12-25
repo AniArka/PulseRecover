@@ -86,7 +86,7 @@ def test_bug2_paid_recovery_link_closes_original_order(bug_ctx) -> None:
                             "method": "upi",
                             "vpa": "buyer@oksbi",
                             "error_code": "GATEWAY_ERROR",
-                            "created_at": 1700000000,
+                            "created_at": int(daytime.timestamp()),
                         }
                     }
                 }
@@ -689,3 +689,196 @@ def test_mustfix3_approving_unclear_case_sends_while_preserving_safety_rules(bug
     r_ok = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
     assert r_ok.status_code == 200 and r_ok.json()["status"] == "sent"
     assert r_ok.json()["link_id"] is not None
+
+
+def test_gap1_night_approval_requeues_with_approval_and_sends_in_morning(bug_ctx) -> None:
+    """Gap 1: approving high-value order during quiet hours queues morning job preserving approval."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)      # 11:30 IST
+    quiet_night = datetime(2026, 1, 1, 18, 0, tzinfo=timezone.utc)  # 23:30 IST
+    morning_ist = datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc)  # 09:01 IST next day
+
+    with SessionFactory() as db:
+        order = Order(
+            id="ord_hv_night",
+            provider_order_id="pord_hv_night",
+            amount=550_000,
+            currency="INR",
+            status="unpaid",
+            recovery_status="eligible",
+            created_at=daytime,
+        )
+        db.add(order)
+        db.flush()
+        act = execute_recovery_for_order(
+            db,
+            order_id=order.id,
+            step=1,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            now_utc=daytime,
+        )
+        assert act.status == "pending_approval"
+        act_id = act.id
+
+    # Merchant approves at night -> held for quiet hours, with pending job preserving approval
+    app.dependency_overrides[get_now_utc] = lambda: quiet_night
+    r_night = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_night.status_code == 200
+    assert r_night.json()["status"] == "held"
+
+    with SessionFactory() as db:
+        job = db.scalar(select(Job).where(Job.job_type == "schedule_recovery", Job.status == "pending"))
+        assert job is not None
+        assert job.payload_json["order_id"] == "ord_hv_night"
+        assert job.payload_json["approved_by_merchant"] is True
+
+        # Next morning at 09:01 IST -> worker sends automatically without re-asking for approval!
+        drain_jobs(db, now=morning_ist, adapter=sim_adapter, notifier=sim_notifier)
+        refreshed = db.get(Action, act_id)
+        assert refreshed.status == "sent"
+        assert refreshed.link_id is not None
+
+
+def test_gap2_razorpay_downtime_webhooks_open_and_resolve_incidents(bug_ctx) -> None:
+    """Gap 2: real payment.downtime.started / resolved webhooks open and resolve Incidents."""
+    client, SessionFactory, settings, _, _ = bug_ctx
+    t_start = 1700000000
+    t_end = 1700001800
+
+    started_body = json.dumps(
+        {
+            "event": "payment.downtime.started",
+            "created_at": t_start,
+            "payload": {
+                "payment.downtime": {
+                    "entity": {
+                        "id": "down_rzp_001",
+                        "entity": "payment.downtime",
+                        "method": "upi",
+                        "begin": t_start,
+                        "end": None,
+                        "status": "started",
+                        "severity": "high",
+                        "instrument": {"vpa_handle": "oksbi"},
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+
+    r1 = client.post(
+        "/webhooks/razorpay",
+        content=started_body,
+        headers={
+            "X-Razorpay-Signature": _sign(started_body, settings.razorpay_webhook_secret),
+            "X-Razorpay-Event-Id": "evt_dt_start_1",
+        },
+    )
+    assert r1.status_code == 200
+
+    with SessionFactory() as db:
+        drain_jobs(db)
+        inc = db.scalar(select(Incident))
+        assert inc is not None
+        assert inc.status == "open"
+        assert inc.segment_json == {"method": "upi", "vpa_handle": "oksbi"}
+        inc_id = inc.id
+
+    resolved_body = json.dumps(
+        {
+            "event": "payment.downtime.resolved",
+            "created_at": t_end,
+            "payload": {
+                "payment.downtime": {
+                    "entity": {
+                        "id": "down_rzp_001",
+                        "entity": "payment.downtime",
+                        "method": "upi",
+                        "begin": t_start,
+                        "end": t_end,
+                        "status": "resolved",
+                        "severity": "high",
+                        "instrument": {"vpa_handle": "oksbi"},
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+
+    r2 = client.post(
+        "/webhooks/razorpay",
+        content=resolved_body,
+        headers={
+            "X-Razorpay-Signature": _sign(resolved_body, settings.razorpay_webhook_secret),
+            "X-Razorpay-Event-Id": "evt_dt_res_1",
+        },
+    )
+    assert r2.status_code == 200
+
+    with SessionFactory() as db:
+        drain_jobs(db)
+        inc_after = db.get(Incident, inc_id)
+        assert inc_after.status == "resolved"
+        assert inc_after.resolved_at is not None
+
+
+def test_gap3_max_hold_time_escalates_quiet_segment_to_merchant_review(bug_ctx) -> None:
+    """Gap 3: held order on a quiet segment escalates to pending_approval after max_hold_hours."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc)  # 09:30 IST
+
+    with SessionFactory() as db:
+        inc = Incident(
+            id="inc_quiet_seg",
+            segment_json={"method": "upi", "vpa_handle": "ibl"},
+            started_at=daytime - timedelta(minutes=10),
+            status="open",
+            detector_version="det_v1.0.0",
+            evidence_json={"signal_types": ["merchant_anomaly"]},
+        )
+        db.add(inc)
+        db.commit()
+
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_quiet_seg_1",
+            run_after=daytime,
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_quiet_seg_1",
+                            "order_id": "order_quiet_seg_1",
+                            "amount": 75_000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "buyer@ibl",
+                            "created_at": int(daytime.timestamp()),
+                        }
+                    }
+                }
+            },
+        )
+        drain_jobs(db, now=daytime, adapter=sim_adapter, notifier=sim_notifier)
+        drain_jobs(db, now=daytime + timedelta(seconds=10), adapter=sim_adapter, notifier=sim_notifier)
+
+        act = db.scalar(select(Action).join(Order).where(Order.provider_order_id == "order_quiet_seg_1"))
+        assert act.status == "held"
+        act_id = act.id
+
+        # 6.5 hours later (16:00 IST, still daytime) with incident STILL open -> escalates to pending_approval!
+        later = daytime + timedelta(hours=6, minutes=30)
+        drain_jobs(db, now=later, adapter=sim_adapter, notifier=sim_notifier)
+        esc = db.get(Action, act_id)
+        assert esc.status == "pending_approval"
+        assert "max hold" in esc.decision_reason.lower()
+
+    # Merchant approves -> sends immediately!
+    app.dependency_overrides[get_now_utc] = lambda: daytime + timedelta(hours=6, minutes=35)
+    r_app = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_app.status_code == 200 and r_app.json()["status"] == "sent"

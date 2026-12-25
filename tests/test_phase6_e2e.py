@@ -230,7 +230,7 @@ def test_crash_and_timeout_reconcile_without_duplicate_links(e2e_ctx) -> None:
             source="simulator",
             event_type="payment.failed",
             provider_event_id="evt_to_1",
-            payload={"payment": {"id": "pay_to_1", "order_id": "ord_ext_to", "amount": 50000, "method": "upi", "created_at": 100}},
+            payload={"payment": {"id": "pay_to_1", "order_id": "ord_ext_to", "amount": 50000, "method": "upi", "created_at": int(DAYTIME_UTC.timestamp())}},
         )
         drain_jobs(db)
         order = db.scalar(select(Order).where(Order.provider_order_id == "ord_ext_to"))
@@ -261,7 +261,7 @@ def test_kill_switch_stops_all_new_actions(e2e_ctx) -> None:
             source="simulator",
             event_type="payment.failed",
             provider_event_id="evt_ks_1",
-            payload={"payment": {"id": "pay_ks_1", "order_id": "ord_ext_ks", "amount": 50000, "method": "upi", "created_at": 100}},
+            payload={"payment": {"id": "pay_ks_1", "order_id": "ord_ext_ks", "amount": 50000, "method": "upi", "created_at": int(DAYTIME_UTC.timestamp())}},
         )
         drain_jobs(db)
         order = db.scalar(select(Order).where(Order.provider_order_id == "ord_ext_ks"))

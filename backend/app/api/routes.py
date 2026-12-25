@@ -22,10 +22,13 @@ from backend.app.ingestion.signature import verify_razorpay_signature
 from backend.app.investigator.agent import InvestigatorAgent
 from backend.app.investigator.groq_client import GroqInvestigatorClient
 from backend.app.investigator.tools import IncidentEvidenceBundle
+from backend.app.policies.policy_config import PolicyConfig
 from backend.app.recovery.executor import (
     execute_recovery_for_order,
+    execute_recovery_with_decision,
     set_kill_switch,
 )
+from backend.app.recovery.scheduling import schedule_followup_or_recheck
 from backend.app.recovery.notifications import SimulatedNotificationSender
 from backend.app.recovery.payment_links import (
     PaymentLinkAdapter,
@@ -630,12 +633,14 @@ def approve_recovery_action(
             )
 
     offer_alt = "alternative" in (action.decision_reason or "").lower()
-    updated = execute_recovery_for_order(
+    cfg = PolicyConfig()
+    updated, decision = execute_recovery_with_decision(
         db,
         order_id=action.order_id,
         step=action.step,
         adapter=adapter,
         notifier=notifier,
+        cfg=cfg,
         approved_by_merchant=True,
         incident_id=action.incident_id,
         diagnosed_cause=diag_cause,
@@ -644,6 +649,17 @@ def approve_recovery_action(
         alternative_method="netbanking" if offer_alt else None,
         now_utc=now_utc,
     )
+    schedule_followup_or_recheck(
+        db,
+        order_id=action.order_id,
+        step=action.step,
+        action=updated,
+        decision=decision,
+        now_utc=now_utc,
+        cfg=cfg,
+        approved_by_merchant=True,
+    )
+    db.commit()
     return {"id": updated.id, "status": updated.status, "link_id": updated.link_id, "decision_reason": updated.decision_reason}
 
 

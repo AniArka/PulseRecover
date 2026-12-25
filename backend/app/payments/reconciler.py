@@ -7,6 +7,7 @@ reconciliation rather than allowing unsafe customer-facing actions.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import re
 import uuid
 from dataclasses import dataclass
@@ -101,6 +102,11 @@ def _find_or_create_order(
             order.provider_order_id = evt.provider_order_id
         return order
 
+    created_at = (
+        datetime.fromtimestamp(int(evt.provider_updated_at), tz=timezone.utc)
+        if evt.provider_updated_at and evt.provider_updated_at > 0
+        else datetime.now(timezone.utc)
+    )
     order = Order(
         id=f"ord_{uuid.uuid4().hex[:16]}",
         provider_order_id=evt.provider_order_id,
@@ -109,6 +115,7 @@ def _find_or_create_order(
         currency=evt.currency,
         status="unpaid",
         recovery_status="eligible",
+        created_at=created_at,
     )
     db.add(order)
     db.flush()

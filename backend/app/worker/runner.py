@@ -15,7 +15,6 @@ from backend.app.db.models import Event, Incident, Job, Order, Payment
 from backend.app.incidents.sync import sync_detected_incidents
 from backend.app.payments.normalizer import normalize_payment_event
 from backend.app.payments.reconciler import ProviderStateFetcher, apply_payment_event
-from backend.app.policies.engine import PolicyAction
 from backend.app.policies.policy_config import PolicyConfig
 from backend.app.recovery.executor import execute_recovery_with_decision
 from backend.app.recovery.notifications import SimulatedNotificationSender
@@ -24,6 +23,7 @@ from backend.app.recovery.payment_links import (
     RazorpayPaymentLinkAdapter,
     SimulatedPaymentLinkAdapter,
 )
+from backend.app.recovery.scheduling import enqueue_recovery_job, schedule_followup_or_recheck
 
 logger = logging.getLogger(__name__)
 
@@ -118,34 +118,6 @@ def claim_next_job(db: Session, now: datetime | None = None) -> Job | None:
     return db.get(Job, candidate_id)
 
 
-def _enqueue_recovery_job(
-    db: Session,
-    order_id: str,
-    step: int,
-    run_after: datetime,
-    *,
-    exclude_job_id: str | None = None,
-) -> None:
-    """Queue a bounded recovery execution job if one isn't already queued for this order+step."""
-    existing_pending = db.scalars(
-        select(Job).where(Job.job_type == "schedule_recovery", Job.status.in_(["pending", "leased"]))
-    ).all()
-    for j in existing_pending:
-        if exclude_job_id and j.id == exclude_job_id:
-            continue
-        if j.payload_json.get("order_id") == order_id and j.payload_json.get("step") == step:
-            return
-    db.add(
-        Job(
-            id=f"job_{uuid.uuid4().hex[:16]}",
-            job_type="schedule_recovery",
-            payload_json={"order_id": order_id, "step": step},
-            status="pending",
-            run_after=run_after,
-        )
-    )
-
-
 def process_job(
     db: Session,
     job: Job,
@@ -163,25 +135,31 @@ def process_job(
             event_id = job.payload_json["event_id"]
             event = db.get(Event, event_id)
             if event is not None and event.processed_at is None:
-                norm = normalize_payment_event(
-                    source=event.source,
-                    event_type=event.type,
-                    payload=event.payload_json,
-                )
-                if norm is not None:
-                    res = apply_payment_event(db, norm, provider_fetcher=provider_fetcher)
-                    if (
-                        res.payment_status == "FAILED"
-                        and res.order_status == "unpaid"
-                        and res.recovery_status == "eligible"
-                    ):
-                        run_at = eff_now + timedelta(seconds=max(1, settings.recovery_delay_seconds))
-                        _enqueue_recovery_job(db, res.order_id, step=1, run_after=run_at)
-                event.processed_at = eff_now
+                if event.type.startswith("payment.downtime."):
+                    event.processed_at = eff_now
+                    db.flush()
+                    sync_detected_incidents(db)
+                else:
+                    norm = normalize_payment_event(
+                        source=event.source,
+                        event_type=event.type,
+                        payload=event.payload_json,
+                    )
+                    if norm is not None:
+                        res = apply_payment_event(db, norm, provider_fetcher=provider_fetcher)
+                        if (
+                            res.payment_status == "FAILED"
+                            and res.order_status == "unpaid"
+                            and res.recovery_status == "eligible"
+                        ):
+                            run_at = eff_now + timedelta(seconds=max(1, settings.recovery_delay_seconds))
+                            enqueue_recovery_job(db, res.order_id, step=1, run_after=run_at)
+                    event.processed_at = eff_now
 
         elif job.job_type == "schedule_recovery":
             order_id = job.payload_json["order_id"]
             step = int(job.payload_json.get("step", 1))
+            approved_by_merchant = bool(job.payload_json.get("approved_by_merchant", False))
             order = db.get(Order, order_id)
             if order is not None and order.status == "unpaid":
                 inc_id, diag_cause, diag_uncertain = _extract_diagnosis_for_order(db, order_id)
@@ -195,40 +173,22 @@ def process_job(
                     notifier=eff_notifier,
                     cfg=cfg,
                     now_utc=eff_now,
+                    approved_by_merchant=approved_by_merchant,
                     incident_id=inc_id,
                     diagnosed_cause=diag_cause,
                     diagnosis_uncertain=diag_uncertain,
                 )
-                if decision is not None:
-                    if decision.action == PolicyAction.DEFER_QUIET_HOURS:
-                        next_t = (
-                            decision.defer_until + timedelta(seconds=5)
-                            if decision.defer_until is not None
-                            else eff_now + timedelta(minutes=30)
-                        )
-                        _enqueue_recovery_job(
-                            db, order_id, step=step, run_after=next_t, exclude_job_id=job.id
-                        )
-                    elif decision.action == PolicyAction.HOLD_UNTIL_RESOLUTION:
-                        _enqueue_recovery_job(
-                            db,
-                            order_id,
-                            step=step,
-                            run_after=eff_now + timedelta(minutes=30),
-                            exclude_job_id=job.id,
-                        )
-                    elif (
-                        action.status == "sent"
-                        and step < cfg.max_messages_48h
-                        and decision.action != PolicyAction.SEND_REMINDER_LINK
-                    ):
-                        _enqueue_recovery_job(
-                            db,
-                            order_id,
-                            step=step + 1,
-                            run_after=eff_now + timedelta(hours=cfg.followup_delay_hours),
-                            exclude_job_id=job.id,
-                        )
+                schedule_followup_or_recheck(
+                    db,
+                    order_id=order_id,
+                    step=step,
+                    action=action,
+                    decision=decision,
+                    now_utc=eff_now,
+                    cfg=cfg,
+                    approved_by_merchant=approved_by_merchant,
+                    exclude_job_id=job.id,
+                )
 
         job.status = "completed"
         job.lease_until = None

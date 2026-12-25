@@ -50,3 +50,33 @@ def normalize_razorpay_downtime(item: dict[str, Any]) -> NormalizedDowntimeSigna
         resolved_at=resolved_at,
         severity=str(item.get("severity", "high")),
     )
+
+
+def normalize_razorpay_downtime_webhook(payload: dict[str, Any]) -> NormalizedDowntimeSignal | None:
+    """Extract and normalize a Razorpay payment.downtime.* webhook payload."""
+    inner = payload.get("payload", payload)
+    dt_wrapper = inner.get("payment.downtime") or inner.get("downtime") or {}
+    entity = dt_wrapper.get("entity") if isinstance(dt_wrapper, dict) else None
+    if not entity or not isinstance(entity, dict) or "id" not in entity:
+        return None
+    sig = normalize_razorpay_downtime(entity)
+    event_name = str(payload.get("event", ""))
+    if (event_name.endswith(".resolved") or entity.get("status") == "resolved") and sig.resolved_at is None:
+        end_ts = payload.get("created_at") or entity.get("updated_at")
+        resolved_at = (
+            datetime.fromtimestamp(int(end_ts), tz=timezone.utc)
+            if end_ts is not None
+            else datetime.now(timezone.utc)
+        )
+        return NormalizedDowntimeSignal(
+            downtime_id=sig.downtime_id,
+            source=sig.source,
+            method=sig.method,
+            vpa_handle=sig.vpa_handle,
+            bank=sig.bank,
+            issuer=sig.issuer,
+            started_at=sig.started_at,
+            resolved_at=resolved_at,
+            severity=sig.severity,
+        )
+    return sig

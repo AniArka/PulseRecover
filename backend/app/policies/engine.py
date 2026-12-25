@@ -182,6 +182,23 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
 
     # 11. Active incident and no healthy alternative known
     if inp.active_incident and not inp.healthy_alternative_available:
+        if inp.hours_since_failure >= cfg.max_hold_hours:
+            if inp.approved_by_merchant:
+                return PolicyDecision(
+                    11,
+                    PolicyAction.OFFER_STANDARD_LINK,
+                    "Max hold time exceeded and merchant approved; offer Standard Payment Link",
+                    True,
+                    requires_approval=False,
+                    suggested_method="standard_link",
+                )
+            return PolicyDecision(
+                11,
+                PolicyAction.HUMAN_REVIEW_NO_CONTACT,
+                f"Active incident hold exceeded {cfg.max_hold_hours}h max hold; escalate to merchant review",
+                False,
+                requires_approval=True,
+            )
         return PolicyDecision(
             11,
             PolicyAction.HOLD_UNTIL_RESOLUTION,

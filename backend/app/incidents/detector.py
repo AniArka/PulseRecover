@@ -278,14 +278,22 @@ def detect_incidents(
                         inc.signal_types.append("merchant_anomaly")
             else:
                 if seg in open_incidents:
-                    # Require sufficient normal observations (or pure provider-downtime resolution)
+                    # Pure provider-downtime incidents resolve immediately once provider reports resolved
+                    if (
+                        "merchant_anomaly" not in open_incidents[seg].signal_types
+                        and "provider_downtime" in open_incidents[seg].signal_types
+                    ):
+                        open_incidents[seg].resolved_at = tick
+                        del open_incidents[seg]
+                        normal_streak[seg] = 0
+                        continue
+
+                    # Require sufficient normal observations for statistical anomalies (3-window hysteresis)
                     is_sufficient = st.get("status") == "TESTED"
                     still_elevated = is_sufficient and (
                         st["effect_pp"] >= (cfg.min_effect_pp * 0.5) and st["p_value"] < 0.01
                     )
-                    if (is_sufficient and not still_elevated) or (
-                        not is_sufficient and "provider_downtime" in open_incidents[seg].signal_types
-                    ):
+                    if is_sufficient and not still_elevated:
                         normal_streak[seg] += 1
                     else:
                         normal_streak[seg] = 0

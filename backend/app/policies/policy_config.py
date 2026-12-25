@@ -16,6 +16,7 @@ class PolicyConfig:
     max_messages_48h: int = 2
     max_insufficient_funds_reminders: int = 1
     recovery_window_hours: int = 48
+    max_hold_hours: float = 6.0
     reconciliation_delay_minutes: int = 5
     followup_delay_hours: int = 12
     high_value_approval_threshold_paise: int = 400_000  # INR 4,000
