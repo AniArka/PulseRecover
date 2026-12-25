@@ -114,7 +114,7 @@ def execute_recovery_for_order(
     incident_id: str | None = None,
     diagnosed_cause: str | None = None,
     diagnosis_uncertain: bool = False,
-    healthy_alternative_available: bool = False,
+    healthy_alternative_available: bool | None = None,
     alternative_method: str | None = None,
 ) -> Action:
     """Run full pre-send verification, policy evaluation, link creation, and simulated send."""
@@ -175,6 +175,16 @@ def execute_recovery_for_order(
 
     kill_switch = is_kill_switch_enabled(db)
 
+    if healthy_alternative_available is None and active_incident:
+        alt_name = alternative_method or "netbanking"
+        alt_open = db.scalars(select(Incident).where(Incident.status == "open")).all()
+        alt_degraded = any(i.segment_json.get("method") == alt_name for i in alt_open)
+        healthy_alt_flag = not alt_degraded
+        alt_method_val = alt_name if healthy_alt_flag else None
+    else:
+        healthy_alt_flag = bool(healthy_alternative_available)
+        alt_method_val = alternative_method
+
     # 3. Re-run deterministic policy engine immediately before execution
     inp = PolicyInput(
         order_id=order.id,
@@ -192,8 +202,8 @@ def execute_recovery_for_order(
         diagnosis_uncertain=diagnosis_uncertain,
         active_incident=active_incident,
         incident_resolved=incident_resolved,
-        healthy_alternative_available=healthy_alternative_available,
-        alternative_method=alternative_method,
+        healthy_alternative_available=healthy_alt_flag,
+        alternative_method=alt_method_val,
         kill_switch_enabled=kill_switch,
     )
     decision = evaluate_policy(inp, cfg)
