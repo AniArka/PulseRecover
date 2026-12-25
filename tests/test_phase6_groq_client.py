@@ -105,3 +105,30 @@ def test_groq_http_error_falls_back_to_rules(monkeypatch) -> None:
     assert rec.classifier_mode == "rules_fallback"
     assert rec.output.cause == CauseLabel.BANK_DEGRADATION
     assert rec.evidence_valid is True
+
+
+def test_pre_llm_gate_blocks_llm_on_low_sample_or_low_effect() -> None:
+    class MustNotBeCalledClient:
+        def investigate(self, system_prompt, evidence_payload):
+            raise AssertionError("LLM must not be called for sub-threshold windows")
+
+    now = datetime(2026, 2, 1, 10, 0, tzinfo=timezone.utc)
+    low_sample_bundle = IncidentEvidenceBundle(
+        incident_id="inc_low_n",
+        segment={"method": "upi", "vpa_handle": "oksbi"},
+        window_start=now,
+        window_end=now + timedelta(minutes=10),
+        window_attempts=12,
+        window_failures=6,
+        baseline_attempts=300,
+        baseline_failures=24,
+        failure_records=[{"error_code": "GATEWAY_ERROR", "error_reason": "bank_downtime"}],
+        downtimes=[],
+        recent_deploy_changes=[],
+        affected_order_refs=[],
+    )
+    agent = InvestigatorAgent(llm_client=MustNotBeCalledClient())
+    rec = agent.investigate(low_sample_bundle)
+    assert rec.output.cause == CauseLabel.NO_INCIDENT
+    assert rec.classifier_mode == "rules_only"
+    assert rec.estimated_cost_usd == 0.0

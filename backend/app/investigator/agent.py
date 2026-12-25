@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from backend.app.investigator.rules import RULES_VERSION, classify_incident_rules
 from backend.app.investigator.schemas import (
+    CauseLabel,
     InvestigationOutput,
     InvestigationRecord,
     validate_evidence_ids,
@@ -64,12 +65,38 @@ class InvestigatorAgent:
 
         try:
             # Gather bounded read-only evidence (5 tool calls <= MAX_TOOL_CALLS=6)
+            stats = tools.segment_stats()
+            dt = tools.active_downtimes()
+
+            # Deterministic pre-LLM gate: sample-size (<20) and effect-size (<15pp) false-alarm guard
+            if dt["count"] == 0 and (stats["attempts"] < 20 or stats["effect_pp"] < 0.15):
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                return InvestigationRecord(
+                    output=InvestigationOutput(
+                        incident_id=bundle.incident_id,
+                        cause=CauseLabel.NO_INCIDENT,
+                        confidence=0.90,
+                        supporting_evidence_ids=[stats["evidence_id"], dt["evidence_id"]],
+                        contradictory_evidence_ids=[],
+                        unknowns=["provider_status_not_verified"],
+                        recommended_hint="standard_recovery",
+                        human_review_required=False,
+                    ),
+                    classifier_mode="rules_only",
+                    model_version=RULES_VERSION,
+                    prompt_version=PROMPT_VERSION,
+                    tool_calls_used=tools.tool_calls_used,
+                    latency_ms=round(elapsed_ms, 3),
+                    estimated_cost_usd=0.0,
+                    evidence_valid=True,
+                )
+
             evidence_payload = {
                 "incident_id": bundle.incident_id,
                 "segment": bundle.segment,
-                "segment_stats": tools.segment_stats(),
+                "segment_stats": stats,
                 "error_breakdown": tools.error_breakdown(),
-                "active_downtimes": tools.active_downtimes(),
+                "active_downtimes": dt,
                 "recent_changes": tools.recent_changes(),
                 "sample_failures": tools.sample_failures(n=5),
             }

@@ -1,0 +1,153 @@
+{
+  "benchmark": "hard_incidents_v2_18",
+  "rules_only": {
+    "name": "rules_only",
+    "count": 18,
+    "accuracy": 0.5556,
+    "correct": 10,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.0,
+    "fallback_rate": 0.0,
+    "fallback_reasons": {},
+    "mean_tool_calls": 4.0,
+    "mean_latency_ms": 0.04,
+    "total_cost_usd": 0.0,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "unclear": 2,
+        "bank_degradation": 1
+      },
+      "upi_flow_degradation": {
+        "unclear": 2,
+        "upi_flow_degradation": 1
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 2,
+        "unclear": 1
+      },
+      "customer_side_spike": {
+        "unclear": 2,
+        "customer_side_spike": 1
+      },
+      "no_incident": {
+        "no_incident": 3
+      },
+      "unclear": {
+        "unclear": 2,
+        "merchant_integration_error": 1
+      }
+    },
+    "misclassified": [
+      {
+        "incident_id": "v2_inc_01",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_03",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_04",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_05",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_08",
+        "true_cause": "merchant_integration_error",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_10",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_11",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only"
+      },
+      {
+        "incident_id": "v2_inc_17",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "rules_only"
+      }
+    ]
+  },
+  "live_groq_llm": {
+    "name": "groq:openai/gpt-oss-120b",
+    "count": 18,
+    "accuracy": 0.7778,
+    "correct": 14,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.0,
+    "fallback_rate": 0.0,
+    "fallback_reasons": {},
+    "mean_tool_calls": 4.5,
+    "mean_latency_ms": 1845.06,
+    "total_cost_usd": 0.006698,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "bank_degradation": 3
+      },
+      "upi_flow_degradation": {
+        "bank_degradation": 1,
+        "upi_flow_degradation": 2
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 3
+      },
+      "customer_side_spike": {
+        "customer_side_spike": 3
+      },
+      "no_incident": {
+        "no_incident": 3
+      },
+      "unclear": {
+        "merchant_integration_error": 2,
+        "bank_degradation": 1
+      }
+    },
+    "misclassified": [
+      {
+        "incident_id": "v2_inc_04",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "bank_degradation",
+        "mode": "llm"
+      },
+      {
+        "incident_id": "v2_inc_16",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "llm"
+      },
+      {
+        "incident_id": "v2_inc_17",
+        "true_cause": "unclear",
+        "predicted": "bank_degradation",
+        "mode": "llm"
+      },
+      {
+        "incident_id": "v2_inc_18",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "llm"
+      }
+    ]
+  },
+  "winner": "groq:openai/gpt-oss-120b"
+}

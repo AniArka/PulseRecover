@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from backend.app.investigator.agent import InvestigatorAgent
 from backend.app.investigator.groq_client import GroqInvestigatorClient
 from evaluation.hard_incidents import build_hard_incident_cases
+from evaluation.hard_incidents_v2 import build_hard_incident_cases_v2
 
 
 def _eval_agent(name: str, agent: InvestigatorAgent, cases, delay_seconds: float = 0.0) -> dict[str, Any]:
@@ -76,15 +77,24 @@ def _eval_agent(name: str, agent: InvestigatorAgent, cases, delay_seconds: float
 
 
 def main() -> None:
+    import sys
+
     load_dotenv()
-    all_cases = build_hard_incident_cases()
-    # Select balanced 18 hard cases (3 per cause label) so live benchmark stays under free-tier TPM limits
-    by_cause: dict[str, list] = {}
-    for b, c in all_cases:
-        by_cause.setdefault(c, [])
-        if len(by_cause[c]) < 3:
-            by_cause[c].append((b, c))
-    cases = [item for group in by_cause.values() for item in group]
+    suite = sys.argv[1] if len(sys.argv) > 1 else "v2"
+    if suite == "v2":
+        cases = build_hard_incident_cases_v2()
+        bench_name = "hard_incidents_v2_18"
+        out_file = "evaluation/reports/groq_vs_rules_v2.json"
+    else:
+        all_cases = build_hard_incident_cases()
+        by_cause: dict[str, list] = {}
+        for b, c in all_cases:
+            by_cause.setdefault(c, [])
+            if len(by_cause[c]) < 3:
+                by_cause[c].append((b, c))
+        cases = [item for group in by_cause.values() for item in group]
+        bench_name = "hard_incidents_18"
+        out_file = "evaluation/reports/groq_vs_rules_benchmark.json"
 
     rules_agent = InvestigatorAgent(llm_client=None)
     rules_res = _eval_agent("rules_only", rules_agent, cases)
@@ -114,7 +124,7 @@ def main() -> None:
         groq_res = _eval_agent(f"groq:{model}", groq_agent, cases, delay_seconds=3.5)
 
     report = {
-        "benchmark": "hard_incidents_18",
+        "benchmark": bench_name,
         "rules_only": rules_res,
         "live_groq_llm": groq_res,
         "winner": (
@@ -128,7 +138,7 @@ def main() -> None:
         ),
     }
 
-    out_path = Path("evaluation/reports/groq_vs_rules_benchmark.json")
+    out_path = Path(out_file)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
