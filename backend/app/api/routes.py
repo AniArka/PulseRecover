@@ -21,6 +21,7 @@ from backend.app.incidents.downtime import NormalizedDowntimeSignal
 from backend.app.ingestion.service import ingest_event
 from backend.app.ingestion.signature import verify_razorpay_signature
 from backend.app.investigator.agent import InvestigatorAgent
+from backend.app.investigator.groq_client import GroqInvestigatorClient
 from backend.app.investigator.tools import IncidentEvidenceBundle
 from backend.app.recovery.executor import (
     execute_recovery_for_order,
@@ -52,6 +53,22 @@ def get_payment_link_adapter(settings: Settings = Depends(get_settings)) -> Paym
 
 def get_notifier() -> SimulatedNotificationSender:
     return _SHARED_NOTIFIER
+
+
+def get_investigator_agent(settings: Settings = Depends(get_settings)) -> InvestigatorAgent:
+    if (
+        settings.ai_provider.lower() == "groq"
+        and settings.groq_api_key
+        and "xxxx" not in settings.groq_api_key
+    ):
+        return InvestigatorAgent(
+            llm_client=GroqInvestigatorClient(
+                api_key=settings.groq_api_key,
+                base_url=settings.groq_base_url,
+                model=settings.groq_model,
+            )
+        )
+    return InvestigatorAgent(llm_client=None)
 
 
 class SimulatorEventRequest(BaseModel):
@@ -406,7 +423,11 @@ def get_incident_detail(incident_id: str, db: Session = Depends(get_db)) -> dict
 
 
 @router.post("/api/incidents/{incident_id}/investigate", dependencies=[Depends(_require_admin)])
-def investigate_incident(incident_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+def investigate_incident(
+    incident_id: str,
+    db: Session = Depends(get_db),
+    agent: InvestigatorAgent = Depends(get_investigator_agent),
+) -> dict[str, Any]:
     inc = db.get(Incident, incident_id)
     if inc is None:
         raise HTTPException(status_code=404, detail="Incident not found")
@@ -449,7 +470,6 @@ def investigate_incident(incident_id: str, db: Session = Depends(get_db)) -> dic
         recent_deploy_changes=[],
         affected_order_refs=[{"order_id": p.order_id, "status": p.status} for p in failed[:20]],
     )
-    agent = InvestigatorAgent(llm_client=None)
     record = agent.investigate(bundle)
 
     evidence = dict(inc.evidence_json or {})
