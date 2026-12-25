@@ -160,11 +160,13 @@ export default function App() {
   const live = metrics?.live;
   const evalPolicies = metrics?.evaluation?.policies;
   const chartData = evalPolicies
-    ? ["A", "B", "C", "D", "D_no_downtime", "D_no_alt"].map((k) => ({
-        policy: k,
-        recoveredInr: Number(evalPolicies[k]?.recovered_inr_per_eligible?.mean?.toFixed(2) || 0),
-        wastedNudges: Number(evalPolicies[k]?.wasted_nudges?.mean?.toFixed(1) || 0),
-      }))
+    ? ["A", "B", "C", "D_offer_alt", "D_no_downtime", "D_hold_until_resolution"]
+        .filter((k) => Boolean(evalPolicies[k]))
+        .map((k) => ({
+          policy: k === "D_hold_until_resolution" ? "D_hold (live default)" : k,
+          recoveredInr: Number(evalPolicies[k]?.recovered_inr_per_eligible?.mean?.toFixed(2) || 0),
+          wastedNudges: Number(evalPolicies[k]?.wasted_nudges?.mean?.toFixed(1) || 0),
+        }))
     : [];
 
   return (

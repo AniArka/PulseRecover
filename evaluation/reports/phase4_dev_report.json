@@ -11,32 +11,33 @@
     9,
     10
   ],
+  "live_default_policy": "D_hold_until_resolution",
   "detector": {
     "precision": {
       "n": 10,
-      "mean": 0.9857142857142858,
-      "ci95_low": 0.9577142857142857,
-      "ci95_high": 1.0137142857142858
+      "mean": 0.6619047619047619,
+      "ci95_low": 0.6401269841269841,
+      "ci95_high": 0.6836825396825397
     },
     "recall_all": {
       "n": 10,
-      "mean": 0.8,
-      "ci95_low": 0.8,
-      "ci95_high": 0.8
+      "mean": 0.8200000000000001,
+      "ci95_low": 0.7808,
+      "ci95_high": 0.8592000000000001
     },
     "recall_detectable": {
       "n": 10,
-      "mean": 0.925,
-      "ci95_low": 0.8501512636490547,
-      "ci95_high": 0.9998487363509454
+      "mean": 0.9400000000000001,
+      "ci95_low": 0.8801210109192438,
+      "ci95_high": 0.9998789890807563
     },
     "mean_detection_delay_minutes": {
       "n": 10,
-      "mean": 11.0,
-      "ci95_low": 8.845485360148757,
-      "ci95_high": 13.154514639851243
+      "mean": 10.8,
+      "ci95_low": 8.57147243429409,
+      "ci95_high": 13.028527565705911
     },
-    "false_positives_total": 1
+    "false_positives_total": 21
   },
   "policies": {
     "A": {
@@ -120,24 +121,24 @@
       },
       "unsafe_actions_total": 0
     },
-    "D": {
+    "D_offer_alt": {
       "recovered_inr_per_eligible": {
         "n": 10,
-        "mean": 853.5363308066771,
-        "ci95_low": 844.940508841124,
-        "ci95_high": 862.1321527722303
+        "mean": 853.5316015037579,
+        "ci95_low": 844.936035405632,
+        "ci95_high": 862.1271676018838
       },
       "recovery_rate": {
         "n": 10,
-        "mean": 0.3255618806894858,
-        "ci95_low": 0.3225145688272177,
-        "ci95_high": 0.32860919255175397
+        "mean": 0.32554592918206837,
+        "ci95_low": 0.3224956258166277,
+        "ci95_high": 0.328596232547509
       },
       "messages_sent": {
         "n": 10,
-        "mean": 9527.6,
-        "ci95_low": 9368.278213171512,
-        "ci95_high": 9686.921786828489
+        "mean": 9527.7,
+        "ci95_low": 9368.388166465891,
+        "ci95_high": 9687.01183353411
       },
       "wasted_nudges": {
         "n": 10,
@@ -174,24 +175,24 @@
       },
       "unsafe_actions_total": 0
     },
-    "D_no_alt": {
+    "D_hold_until_resolution": {
       "recovered_inr_per_eligible": {
         "n": 10,
-        "mean": 880.2147337589697,
-        "ci95_low": 870.2962184329843,
-        "ci95_high": 890.1332490849551
+        "mean": 878.2886425203436,
+        "ci95_low": 868.1707489482847,
+        "ci95_high": 888.4065360924026
       },
       "recovery_rate": {
         "n": 10,
-        "mean": 0.33606865838661915,
-        "ci95_low": 0.3331569517224879,
-        "ci95_high": 0.3389803650507504
+        "mean": 0.3353755472875683,
+        "ci95_low": 0.33240686576448725,
+        "ci95_high": 0.33834422881064935
       },
       "messages_sent": {
         "n": 10,
-        "mean": 9452.8,
-        "ci95_low": 9296.705061845896,
-        "ci95_high": 9608.894938154102
+        "mean": 9398.4,
+        "ci95_low": 9243.446962216864,
+        "ci95_high": 9553.353037783136
       },
       "wasted_nudges": {
         "n": 10,
@@ -203,11 +204,11 @@
     }
   },
   "comparisons": {
-    "D_minus_C_inr_per_eligible": {
+    "D_offer_alt_minus_C_inr_per_eligible": {
       "n": 10,
-      "mean": 16.34079739905244,
-      "ci95_low": 10.488299522141068,
-      "ci95_high": 22.193295275963813
+      "mean": 16.336068096133307,
+      "ci95_low": 10.485730591784078,
+      "ci95_high": 22.186405600482537
     },
     "D_no_downtime_minus_C_inr_per_eligible": {
       "n": 10,
@@ -215,23 +216,283 @@
       "ci95_low": 10.164041319322056,
       "ci95_high": 21.968294830869997
     },
-    "D_no_alt_minus_C_inr_per_eligible": {
+    "D_hold_until_resolution_minus_C_inr_per_eligible": {
       "n": 10,
-      "mean": 43.019200351344956,
-      "ci95_low": 35.37199305951694,
-      "ci95_high": 50.666407643172974
+      "mean": 41.093109112718956,
+      "ci95_low": 33.4506867646125,
+      "ci95_high": 48.73553146082541
     },
-    "wasted_nudges_avoided_C_minus_D": {
+    "wasted_nudges_avoided_C_minus_D_offer_alt": {
+      "n": 10,
+      "mean": 879.7,
+      "ci95_low": 825.7447523548966,
+      "ci95_high": 933.6552476451035
+    },
+    "wasted_nudges_avoided_C_minus_D_hold_until_resolution": {
       "n": 10,
       "mean": 879.7,
       "ci95_low": 825.7447523548966,
       "ci95_high": 933.6552476451035
     }
   },
-  "failure_regime_D_minus_C_inr": {
+  "parameter_sensitivity_sweeps": [
+    {
+      "scenario": "low_alt_accept_0.10",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "alternative_acceptance": 0.1
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": -23.82674838119549,
+        "ci95_low": -28.74645826444451,
+        "ci95_high": -18.90703849794647
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 41.093109112718956,
+        "ci95_low": 33.4506867646125,
+        "ci95_high": 48.73553146082541
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      }
+    },
+    {
+      "scenario": "high_alt_accept_0.80",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "alternative_acceptance": 0.8
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 46.50486418827188,
+        "ci95_low": 40.74739278931149,
+        "ci95_high": 52.26233558723227
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 41.093109112718956,
+        "ci95_low": 33.4506867646125,
+        "ci95_high": 48.73553146082541
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      }
+    },
+    {
+      "scenario": "fast_decay_1h",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "willingness_half_life_hours": 1.0
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 18.341015923448868,
+        "ci95_low": 13.352284656108008,
+        "ci95_high": 23.32974719078973
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": -5.411111518018106,
+        "ci95_low": -9.579833066524664,
+        "ci95_high": -1.2423899695115486
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 887.6,
+        "ci95_low": 833.1594931201653,
+        "ci95_high": 942.0405068798348
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 887.6,
+        "ci95_low": 833.1594931201653,
+        "ci95_high": 942.0405068798348
+      }
+    },
+    {
+      "scenario": "slow_decay_24h",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "willingness_half_life_hours": 24.0
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 10.669159111682529,
+        "ci95_low": 2.4315505552883767,
+        "ci95_high": 18.906767668076682
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 43.88916644774488,
+        "ci95_low": 34.51664025739482,
+        "ci95_high": 53.261692638094935
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 873.7,
+        "ci95_low": 820.3894011622037,
+        "ci95_high": 927.0105988377964
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 873.7,
+        "ci95_low": 820.3894011622037,
+        "ci95_high": 927.0105988377964
+      }
+    },
+    {
+      "scenario": "severe_degradation_0.05",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "degraded_route_success": 0.05
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 37.38682829120192,
+        "ci95_low": 31.631714582053952,
+        "ci95_high": 43.14194200034989
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 62.143869307787625,
+        "ci95_low": 54.1599882417355,
+        "ci95_high": 70.12775037383976
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      }
+    },
+    {
+      "scenario": "mild_degradation_0.60",
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "overrides": {
+        "degraded_route_success": 0.6
+      },
+      "D_offer_alt_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": -21.5434130013356,
+        "ci95_low": -26.559800708173675,
+        "ci95_high": -16.527025294497527
+      },
+      "D_hold_until_resolution_minus_C_inr_per_eligible": {
+        "n": 10,
+        "mean": 3.2136280152500944,
+        "ci95_low": -3.3136265465306396,
+        "ci95_high": 9.740882577030828
+      },
+      "wasted_nudges_avoided_D_offer_alt": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      },
+      "wasted_nudges_avoided_D_hold_until_resolution": {
+        "n": 10,
+        "mean": 879.7,
+        "ci95_low": 825.7447523548966,
+        "ci95_high": 933.6552476451035
+      }
+    }
+  ],
+  "failure_regime_D_offer_alt_minus_C_inr": {
     "n": 5,
-    "mean": -55.58145913359679,
-    "ci95_low": -61.26423902010897,
-    "ci95_high": -49.89867924708461
+    "mean": -55.59091773943503,
+    "ci95_low": -61.26676171982659,
+    "ci95_high": -49.915073759043466
   }
 }

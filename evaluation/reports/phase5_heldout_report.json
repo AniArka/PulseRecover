@@ -31,6 +31,8 @@
     129,
     130
   ],
+  "live_default_policy": "D_hold_until_resolution",
+  "sensitivity_sweeps_location": "evaluation/reports/phase4_dev_report.json (DEV_SEEDS 1..10; held-out seeds kept frozen)",
   "frozen_versions": {
     "sim_config": "sim_config_v1",
     "detector": "det_v1.0.0",
@@ -39,29 +41,29 @@
   "detector": {
     "precision": {
       "n": 30,
-      "mean": 0.9821428571428572,
-      "ci95_low": 0.9655303013041473,
-      "ci95_high": 0.9987554129815671
+      "mean": 0.6595238095238095,
+      "ci95_low": 0.6479459868869104,
+      "ci95_high": 0.6711016321607086
     },
     "recall_all": {
       "n": 30,
-      "mean": 0.8333333333333334,
-      "ci95_low": 0.8062051432477784,
-      "ci95_high": 0.8604615234188884
+      "mean": 0.8466666666666668,
+      "ci95_low": 0.8158788599545024,
+      "ci95_high": 0.8774544733788312
     },
     "recall_detectable": {
       "n": 30,
-      "mean": 0.85,
-      "ci95_low": 0.8054238350375604,
-      "ci95_high": 0.8945761649624395
+      "mean": 0.8866666666666667,
+      "ci95_low": 0.8505953537316177,
+      "ci95_high": 0.9227379796017158
     },
     "mean_detection_delay_minutes": {
       "n": 30,
-      "mean": 12.466666666666667,
-      "ci95_low": 10.966426246598049,
-      "ci95_high": 13.966907086735285
+      "mean": 12.333333333333334,
+      "ci95_low": 10.793584485822818,
+      "ci95_high": 13.87308218084385
     },
-    "false_positives_total": 4
+    "false_positives_total": 66
   },
   "policies": {
     "A": {
@@ -166,7 +168,7 @@
       "unsafe_actions_total": 0,
       "duplicate_actions_total": 0
     },
-    "D": {
+    "D_offer_alt": {
       "recovered_inr_per_eligible": {
         "n": 30,
         "mean": 859.5535081651499,
@@ -234,7 +236,7 @@
       "unsafe_actions_total": 0,
       "duplicate_actions_total": 0
     },
-    "D_no_alt": {
+    "D_hold_until_resolution": {
       "recovered_inr_per_eligible": {
         "n": 30,
         "mean": 885.4690018701846,
@@ -270,13 +272,25 @@
     }
   },
   "primary_comparison": {
-    "D_minus_C_inr_per_eligible": {
+    "D_hold_until_resolution_minus_C_inr_per_eligible": {
+      "n": 30,
+      "mean": 40.976673084509336,
+      "ci95_low": 37.888197440705305,
+      "ci95_high": 44.06514872831337
+    },
+    "D_hold_until_resolution_minus_C_recovery_rate": {
+      "n": 30,
+      "mean": 0.015681285327404183,
+      "ci95_low": 0.014566074077380245,
+      "ci95_high": 0.016796496577428124
+    },
+    "D_offer_alt_minus_C_inr_per_eligible": {
       "n": 30,
       "mean": 15.061179379474554,
       "ci95_low": 12.005994086636262,
       "ci95_high": 18.116364672312848
     },
-    "D_minus_C_recovery_rate": {
+    "D_offer_alt_minus_C_recovery_rate": {
       "n": 30,
       "mean": 0.005593119023572194,
       "ci95_low": 0.004522489585718914,
@@ -288,127 +302,17 @@
       "ci95_low": 11.592652859149696,
       "ci95_high": 17.743517997330862
     },
-    "D_no_alt_minus_C_inr_per_eligible": {
+    "wasted_nudges_avoided_C_minus_D_hold_until_resolution": {
       "n": 30,
-      "mean": 40.976673084509336,
-      "ci95_low": 37.888197440705305,
-      "ci95_high": 44.06514872831337
+      "mean": 874.4333333333333,
+      "ci95_low": 847.1350375382107,
+      "ci95_high": 901.7316291284559
     },
-    "wasted_nudges_avoided_C_minus_D": {
+    "wasted_nudges_avoided_C_minus_D_offer_alt": {
       "n": 30,
       "mean": 874.4333333333333,
       "ci95_low": 847.1350375382107,
       "ci95_high": 901.7316291284559
     }
-  },
-  "parameter_sensitivity_sweeps": [
-    {
-      "scenario": "low_alt_accept_0.10",
-      "overrides": {
-        "alternative_acceptance": 0.1
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": -23.93106171806203,
-        "ci95_low": -28.732968538347514,
-        "ci95_high": -19.129154897776544
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 853.6,
-        "ci95_low": 801.2984732918818,
-        "ci95_high": 905.9015267081182
-      }
-    },
-    {
-      "scenario": "high_alt_accept_0.80",
-      "overrides": {
-        "alternative_acceptance": 0.8
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": 43.27337409345414,
-        "ci95_low": 38.37128533226417,
-        "ci95_high": 48.1754628546441
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 853.6,
-        "ci95_low": 801.2984732918818,
-        "ci95_high": 905.9015267081182
-      }
-    },
-    {
-      "scenario": "fast_decay_1h",
-      "overrides": {
-        "willingness_half_life_hours": 1.0
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": 16.012502373656957,
-        "ci95_low": 8.940145689333827,
-        "ci95_high": 23.08485905798009
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 862.4,
-        "ci95_low": 809.1233205238915,
-        "ci95_high": 915.6766794761085
-      }
-    },
-    {
-      "scenario": "slow_decay_24h",
-      "overrides": {
-        "willingness_half_life_hours": 24.0
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": 10.046095526286717,
-        "ci95_low": 5.001586033259665,
-        "ci95_high": 15.090605019313768
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 847.2,
-        "ci95_low": 793.9420715385963,
-        "ci95_high": 900.4579284614038
-      }
-    },
-    {
-      "scenario": "severe_degradation_0.05",
-      "overrides": {
-        "degraded_route_success": 0.05
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": 36.06484192497246,
-        "ci95_low": 29.43007040451802,
-        "ci95_high": 42.699613445426905
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 853.6,
-        "ci95_low": 801.2984732918818,
-        "ci95_high": 905.9015267081182
-      }
-    },
-    {
-      "scenario": "mild_degradation_0.60",
-      "overrides": {
-        "degraded_route_success": 0.6
-      },
-      "D_minus_C_inr_per_eligible": {
-        "n": 5,
-        "mean": -22.26847773796269,
-        "ci95_low": -25.31740194400629,
-        "ci95_high": -19.219553531919093
-      },
-      "wasted_nudges_avoided": {
-        "n": 5,
-        "mean": 853.6,
-        "ci95_low": 801.2984732918818,
-        "ci95_high": 905.9015267081182
-      }
-    }
-  ]
+  }
 }
