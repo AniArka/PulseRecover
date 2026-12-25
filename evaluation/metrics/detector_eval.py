@@ -30,10 +30,24 @@ def _overlaps(det: DetectedIncident, inj_start, inj_end, det_end) -> bool:
 def _same_segment(det: DetectedIncident, inj_seg: dict) -> bool:
     if det.segment.get("method") != inj_seg.get("method"):
         return False
-    # If the injected incident affected all handles (vpa_handle=None), any handle under that method matches
-    if inj_seg.get("vpa_handle") is None:
+    inj_vpa = inj_seg.get("vpa_handle")
+    det_vpa = det.segment.get("vpa_handle")
+    inj_bank = inj_seg.get("bank")
+    det_bank = det.segment.get("bank")
+
+    # Broadcast injected incident (no vpa_handle and no bank) matches any segment under that method.
+    if inj_vpa is None and inj_bank is None:
         return True
-    return det.segment.get("vpa_handle") == inj_seg.get("vpa_handle")
+    if inj_vpa is not None and det_vpa != inj_vpa:
+        return False
+    if inj_bank is not None and det_bank != inj_bank:
+        return False
+    # Do not match a handle-specific or bank-specific detection against an unrelated sub-dimension.
+    if inj_vpa is None and det_vpa is not None:
+        return False
+    if inj_bank is None and det_bank is not None:
+        return False
+    return True
 
 
 def evaluate_detector_against_ground_truth(
@@ -48,14 +62,16 @@ def evaluate_detector_against_ground_truth(
     for det in detected:
         match = None
         for inj in dataset.incidents:
+            # Strict one-to-one matching: an already-matched injected incident cannot inflate TP.
+            if inj.incident_id in matched_injected:
+                continue
             if _same_segment(det, inj.segment) and _overlaps(det, inj.start_time, inj.end_time, dataset.end_time):
                 match = inj
                 break
         if match is not None:
-            if match.incident_id not in matched_injected:
-                matched_injected.add(match.incident_id)
-                delay = max(0.0, (det.detected_at - match.start_time).total_seconds() / 60.0)
-                delays.append(delay)
+            matched_injected.add(match.incident_id)
+            delay = max(0.0, (det.detected_at - match.start_time).total_seconds() / 60.0)
+            delays.append(delay)
             tp += 1
         else:
             fp += 1
@@ -70,7 +86,8 @@ def evaluate_detector_against_ground_truth(
             a
             for a in dataset.attempts
             if a.method == inj.segment.get("method")
-            and a.vpa_handle == inj.segment.get("vpa_handle")
+            and (inj.segment.get("vpa_handle") is None or a.vpa_handle == inj.segment.get("vpa_handle"))
+            and (inj.segment.get("bank") is None or a.bank == inj.segment.get("bank"))
             and inj.start_time <= a.timestamp <= inj.end_time
         ]
         # Rough check: >= 20 attempts in any 10-minute slice of the incident

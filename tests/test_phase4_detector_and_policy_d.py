@@ -99,3 +99,60 @@ def test_policy_d_beats_c_and_cuts_wasted_nudges() -> None:
     assert res_d.unsafe_actions == 0
     assert res_d.wasted_nudges < res_c.wasted_nudges
     assert res_d.recovered_paise > res_c.recovered_paise
+
+
+def test_detector_eval_one_to_one_precision_and_bank_matching() -> None:
+    from evaluation.metrics.detector_eval import evaluate_detector_against_ground_truth
+    from simulator.generators.traffic import SimulationDataset
+    from simulator.ground_truth.models import InjectedIncident
+
+    start = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    end = start + timedelta(hours=6)
+
+    inj_upi = InjectedIncident(
+        incident_id="inj_upi_all",
+        segment={"method": "upi", "vpa_handle": None},
+        true_cause="merchant_integration_error",
+        start_time=start,
+        end_time=start + timedelta(minutes=60),
+        degraded_failure_rate=0.5,
+        provider_downtime_emitted=False,
+    )
+    inj_nb_hdfc = InjectedIncident(
+        incident_id="inj_nb_hdfc",
+        segment={"method": "netbanking", "bank": "HDFC"},
+        true_cause="bank_degradation",
+        start_time=start + timedelta(hours=2),
+        end_time=start + timedelta(hours=3),
+        degraded_failure_rate=0.6,
+        provider_downtime_emitted=False,
+    )
+    ds = SimulationDataset(
+        seed=999,
+        config={},
+        start_time=start,
+        end_time=end,
+        incidents=[inj_upi, inj_nb_hdfc],
+        provider_downtimes=[],
+        attempts=[],
+        failed_orders=[],
+    )
+
+    from backend.app.incidents.detector import DetectedIncident
+
+    detected = [
+        # Three detections overlapping inj_upi_all: only 1 should count as TP; other 2 are FP
+        DetectedIncident("d1", {"method": "upi", "vpa_handle": "oksbi"}, start + timedelta(minutes=5), start + timedelta(minutes=40), "v1", ["merchant_anomaly"], {}),
+        DetectedIncident("d2", {"method": "upi", "vpa_handle": "ybl"}, start + timedelta(minutes=10), start + timedelta(minutes=45), "v1", ["merchant_anomaly"], {}),
+        DetectedIncident("d3", {"method": "upi", "vpa_handle": "okhdfcbank"}, start + timedelta(minutes=15), start + timedelta(minutes=50), "v1", ["merchant_anomaly"], {}),
+        # Wrong bank on netbanking must NOT match inj_nb_hdfc
+        DetectedIncident("d4", {"method": "netbanking", "bank": "ICIC"}, start + timedelta(hours=2, minutes=5), start + timedelta(hours=2, minutes=50), "v1", ["merchant_anomaly"], {}),
+        # Matching bank on netbanking counts as TP
+        DetectedIncident("d5", {"method": "netbanking", "bank": "HDFC"}, start + timedelta(hours=2, minutes=5), start + timedelta(hours=2, minutes=50), "v1", ["merchant_anomaly"], {}),
+    ]
+
+    metrics = evaluate_detector_against_ground_truth(ds, detected)
+    assert metrics.true_positives == 2
+    assert metrics.false_positives == 3
+    assert metrics.precision == 2 / 5
+    assert metrics.recall_all == 1.0
