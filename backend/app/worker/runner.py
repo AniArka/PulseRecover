@@ -65,8 +65,10 @@ def _extract_diagnosis_for_order(
         inv = (inc.evidence_json or {}).get("investigation") or {}
         out = inv.get("output") or {}
         cause = out.get("cause")
-        uncertain = bool(out.get("unknowns")) or bool(out.get("contradictory_evidence_ids")) or (
-            cause == "unclear"
+        uncertain = (
+            bool(out.get("human_review_required"))
+            or bool(out.get("contradictory_evidence_ids"))
+            or (cause == "unclear")
         )
         return inc.id, cause, uncertain
     return None, None, False

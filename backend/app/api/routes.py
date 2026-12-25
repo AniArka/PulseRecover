@@ -240,35 +240,64 @@ def seed_demo_scenario(
     db: Session = Depends(get_db),
     adapter: PaymentLinkAdapter = Depends(get_payment_link_adapter),
     notifier: SimulatedNotificationSender = Depends(get_notifier),
+    agent: InvestigatorAgent = Depends(get_investigator_agent),
+    now_utc: datetime = Depends(get_now_utc),
 ) -> dict[str, Any]:
-    """Seed an end-to-end demo scenario (incident + high-value pending approval + eligible order)."""
-    now = datetime.now(timezone.utc)
-    # 1. Inject simulated bank downtime on oksbi
-    inc_id = f"inc_demo_{uuid.uuid4().hex[:8]}"
-    inc = Incident(
-        id=inc_id,
-        segment_json={"method": "upi", "vpa_handle": "oksbi"},
-        started_at=now - timedelta(minutes=15),
-        resolved_at=None,
-        status="open",
-        detector_version="det_v1.0.0",
-        evidence_json={
-            "signal_types": ["provider_downtime", "merchant_anomaly"],
-            "note": "Consistent with a segment degradation; correlation does not prove cause.",
-            "stats": {"attempts": 42, "failures": 26, "failure_rate": 0.619, "baseline_rate": 0.08, "effect_pp": 0.539},
-        },
-    )
-    db.add(inc)
-    db.flush()
+    """Generate realistic baseline + spike attempts, run detector & investigator, and execute recovery."""
+    now = now_utc
+    batch_tag = uuid.uuid4().hex[:6]
 
-    # 2. Seed two failed orders affected by oksbi incident (one standard, one high-value)
-    created_orders = []
-    for idx, (amt, ref) in enumerate([(125_000, f"demo_std_{uuid.uuid4().hex[:6]}"), (550_000, f"demo_hv_{uuid.uuid4().hex[:6]}")]):
+    # 1. Generate 120 baseline attempts over prior 2h (8.3% failure) directly into orders/payments
+    base_start = now - timedelta(minutes=135)
+    for i in range(120):
+        ts_i = int((base_start + timedelta(seconds=i * 60)).timestamp())
+        oid = f"ord_base_{batch_tag}_{i}"
+        db.add(Order(id=oid, provider_order_id=f"pord_base_{batch_tag}_{i}", amount=95_000, currency="INR", status="paid" if i % 12 != 0 else "unpaid", recovery_status="completed" if i % 12 != 0 else "eligible", created_at=base_start + timedelta(seconds=i * 60)))
+        db.add(
+            Payment(
+                id=f"pay_base_{batch_tag}_{i}",
+                order_id=oid,
+                provider_payment_id=f"ppay_base_{batch_tag}_{i}",
+                status="FAILED" if i % 12 == 0 else "CAPTURED",
+                method="upi",
+                segment_fields_json={"method": "upi", "vpa_handle": "oksbi", "error_source": "gateway" if i % 12 == 0 else None},
+                error_code="GATEWAY_ERROR" if i % 12 == 0 else None,
+                error_reason="transient_gateway_error" if i % 12 == 0 else None,
+                provider_updated_at=ts_i,
+            )
+        )
+
+    # 2. Generate 40 recent spike attempts over last 15 minutes (65% failure on oksbi)
+    spike_start = now - timedelta(minutes=15)
+    for i in range(40):
+        ts_i = int((spike_start + timedelta(seconds=i * 22)).timestamp())
+        oid = f"ord_spk_{batch_tag}_{i}"
+        is_fail = i < 26
+        db.add(Order(id=oid, provider_order_id=f"pord_spk_{batch_tag}_{i}", amount=110_000, currency="INR", status="unpaid" if is_fail else "paid", recovery_status="eligible" if is_fail else "completed", created_at=spike_start + timedelta(seconds=i * 22)))
+        db.add(
+            Payment(
+                id=f"pay_spk_{batch_tag}_{i}",
+                order_id=oid,
+                provider_payment_id=f"ppay_spk_{batch_tag}_{i}",
+                status="FAILED" if is_fail else "CAPTURED",
+                method="upi",
+                segment_fields_json={"method": "upi", "vpa_handle": "oksbi", "error_source": "bank" if is_fail else None},
+                error_code="GATEWAY_ERROR" if is_fail else None,
+                error_reason="bank_downtime" if is_fail else None,
+                provider_updated_at=ts_i,
+            )
+        )
+    db.commit()
+
+    # 3. Seed two highlighted failed orders (standard + high-value) in the same spike
+    created_refs = []
+    for idx, (amt, ref) in enumerate([(125_000, f"demo_std_{batch_tag}"), (550_000, f"demo_hv_{batch_tag}")]):
         ingest_event(
             db,
             source="simulator",
             event_type="payment.failed",
             provider_event_id=f"evt_{ref}",
+            run_after=now,
             payload={
                 "payment": {
                     "id": f"pay_{ref}",
@@ -285,11 +314,30 @@ def seed_demo_scenario(
                 }
             },
         )
-        created_orders.append(ref)
-    drain_jobs(db, max_jobs=10)
+        created_refs.append(ref)
+    drain_jobs(db, max_jobs=10, now=now)
 
-    # 3. Run investigator + policy executor on seeded orders
-    orders = db.scalars(select(Order).where(Order.reference_id.in_(created_orders))).all()
+    # 4. Run real statistical detector over DB payments
+    det_res = run_incident_detector(db)
+    inc_id = det_res["incident_ids"][0] if det_res["incident_ids"] else None
+    if inc_id is None:
+        existing_inc = db.scalar(select(Incident).where(Incident.status == "open").order_by(Incident.started_at.desc()))
+        inc_id = existing_inc.id if existing_inc else None
+
+    # 5. Run investigator and pass its validated diagnosis into policy execution
+    diag_cause = None
+    diag_uncertain = False
+    if inc_id is not None:
+        inv_res = investigate_incident(inc_id, db=db, agent=agent)
+        inv_out = inv_res.get("output") or {}
+        diag_cause = inv_out.get("cause")
+        diag_uncertain = (
+            bool(inv_out.get("human_review_required"))
+            or bool(inv_out.get("contradictory_evidence_ids"))
+            or (diag_cause == "unclear")
+        )
+
+    orders = db.scalars(select(Order).where(Order.reference_id.in_(created_refs))).all()
     action_ids = []
     for o in orders:
         act = execute_recovery_for_order(
@@ -299,9 +347,11 @@ def seed_demo_scenario(
             adapter=adapter,
             notifier=notifier,
             incident_id=inc_id,
+            diagnosed_cause=diag_cause,
+            diagnosis_uncertain=diag_uncertain,
             healthy_alternative_available=True,
             alternative_method="netbanking",
-            now_utc=datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc),  # daytime IST for demo
+            now_utc=now,
         )
         action_ids.append(act.id)
 
@@ -473,22 +523,48 @@ def investigate_incident(
     failed = [p for p in matching if p.status == "FAILED"]
     stats_ev = (inc.evidence_json or {}).get("stats") or {}
 
+    inc_start = inc.started_at if inc.started_at.tzinfo else inc.started_at.replace(tzinfo=timezone.utc)
+    baseline_rows = []
+    window_rows = []
+    for p in matching:
+        if p.provider_updated_at and p.provider_updated_at > 0:
+            p_ts = datetime.fromtimestamp(int(p.provider_updated_at), tz=timezone.utc)
+        else:
+            p_ts = p.updated_at if p.updated_at.tzinfo else p.updated_at.replace(tzinfo=timezone.utc)
+        if p_ts < inc_start - timedelta(minutes=10):
+            baseline_rows.append(p)
+        else:
+            window_rows.append(p)
+
+    win_att = int(stats_ev.get("n_win") or stats_ev.get("attempts") or len(window_rows))
+    win_fail = int(
+        stats_ev.get("k_win")
+        or stats_ev.get("failures")
+        or sum(1 for p in window_rows if p.status == "FAILED")
+    )
+    base_att = int(stats_ev.get("n_base") or len(baseline_rows))
+    base_fail = int(
+        stats_ev.get("k_base")
+        or sum(1 for p in baseline_rows if p.status == "FAILED")
+    )
+    window_failed = [p for p in window_rows if p.status == "FAILED"]
+
     bundle = IncidentEvidenceBundle(
         incident_id=inc.id,
         segment=inc.segment_json,
         window_start=inc.started_at,
         window_end=inc.resolved_at or datetime.now(timezone.utc),
-        window_attempts=int(stats_ev.get("attempts") or max(len(matching), 25)),
-        window_failures=int(stats_ev.get("failures") or len(failed)),
-        baseline_attempts=300,
-        baseline_failures=24,
+        window_attempts=win_att,
+        window_failures=win_fail,
+        baseline_attempts=base_att,
+        baseline_failures=base_fail,
         failure_records=[
             {
                 "error_code": p.error_code,
                 "error_reason": p.error_reason,
                 "error_source": (p.segment_fields_json or {}).get("error_source"),
             }
-            for p in failed
+            for p in window_failed
         ],
         downtimes=(
             [{"id": inc.id, **inc.segment_json, "status": inc.status}]
@@ -496,7 +572,7 @@ def investigate_incident(
             else []
         ),
         recent_deploy_changes=[],
-        affected_order_refs=[{"order_id": p.order_id, "status": p.status} for p in failed[:20]],
+        affected_order_refs=[{"order_id": p.order_id, "status": p.status} for p in window_failed[:20]],
     )
     record = agent.investigate(bundle)
 
@@ -627,8 +703,10 @@ def approve_recovery_action(
         if inc is not None:
             inv_out = ((inc.evidence_json or {}).get("investigation") or {}).get("output") or {}
             diag_cause = inv_out.get("cause")
-            diag_uncertain = bool(inv_out.get("unknowns")) or bool(inv_out.get("contradictory_evidence_ids")) or (
-                diag_cause == "unclear"
+            diag_uncertain = (
+                bool(inv_out.get("human_review_required"))
+                or bool(inv_out.get("contradictory_evidence_ids"))
+                or (diag_cause == "unclear")
             )
 
     offer_alt = "alternative" in (action.decision_reason or "").lower()

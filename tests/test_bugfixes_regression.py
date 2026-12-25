@@ -383,3 +383,93 @@ def test_smaller_fixes_detect_dedup_reject_sent_and_prod_keys(bug_ctx) -> None:
     r_det2 = client.post("/api/incidents/detect", headers=admin_hdr)
     assert r_det1.status_code == 200 and r_det1.json()["detected"] == 1
     assert r_det2.status_code == 200 and r_det2.json()["detected"] == 0
+
+
+def test_credibility6_and_7_real_baseline_and_diagnosis_drives_policy(bug_ctx) -> None:
+    """Credibility 6 & 7: /investigate uses real DB baseline, and diagnosis alters policy choice."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)
+
+    # Create an incident with NO stats snapshot, plus 50 actual DB baseline payments (5 failed)
+    with SessionFactory() as db:
+        inc_start = daytime - timedelta(minutes=10)
+        inc = Incident(
+            id="inc_real_base_01",
+            segment_json={"method": "upi", "vpa_handle": "ybl"},
+            started_at=inc_start,
+            status="open",
+            detector_version="det_v1.0.0",
+            evidence_json={"signal_types": ["merchant_anomaly"]},
+        )
+        db.add(inc)
+        for i in range(50):
+            ts = int((inc_start - timedelta(minutes=60) + timedelta(seconds=i * 30)).timestamp())
+            db.add(Order(id=f"ord_rb_{i}", provider_order_id=f"pord_rb_{i}", amount=50000, currency="INR"))
+            db.add(
+                Payment(
+                    id=f"pay_rb_{i}",
+                    order_id=f"ord_rb_{i}",
+                    provider_payment_id=f"ppay_rb_{i}",
+                    status="FAILED" if i < 5 else "CAPTURED",
+                    method="upi",
+                    segment_fields_json={"method": "upi", "vpa_handle": "ybl"},
+                    provider_updated_at=ts,
+                )
+            )
+        # Current window failures
+        for i in range(25):
+            ts = int((inc_start + timedelta(seconds=i * 20)).timestamp())
+            db.add(Order(id=f"ord_rw_{i}", provider_order_id=f"pord_rw_{i}", amount=50000, currency="INR"))
+            db.add(
+                Payment(
+                    id=f"pay_rw_{i}",
+                    order_id=f"ord_rw_{i}",
+                    provider_payment_id=f"ppay_rw_{i}",
+                    status="FAILED" if i < 15 else "CAPTURED",
+                    method="upi",
+                    segment_fields_json={"method": "upi", "vpa_handle": "ybl"},
+                    error_reason="merchant_config_invalid" if i < 15 else None,
+                    provider_updated_at=ts,
+                )
+            )
+        db.commit()
+
+    inv_resp = client.post("/api/incidents/inc_real_base_01/investigate", headers=admin_hdr)
+    assert inv_resp.status_code == 200
+    assert inv_resp.json()["output"]["cause"] == "merchant_integration_error"
+
+    # Now verify an ordinary failed ybl order (with NO error_source='merchant' on the payment itself)
+    # is held by Priority 7 ALERT_MERCHANT_HOLD because the incident diagnosis says merchant_integration_error!
+    with SessionFactory() as db:
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_diag_drives_1",
+            run_after=daytime,
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_diag_drives_1",
+                            "order_id": "order_diag_drives_1",
+                            "amount": 75_000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "buyer@ybl",
+                            "error_code": "BAD_REQUEST_ERROR",
+                            "created_at": int(daytime.timestamp()),
+                        }
+                    }
+                }
+            },
+        )
+        drain_jobs(db, now=daytime, adapter=sim_adapter, notifier=sim_notifier)
+        drain_jobs(db, now=daytime + timedelta(seconds=10), adapter=sim_adapter, notifier=sim_notifier)
+
+        act = db.scalar(select(Action).where(Action.order_id == Order.id, Order.provider_order_id == "order_diag_drives_1"))
+        assert act is not None
+        assert act.status == "held"
+        assert "merchant integration error" in act.decision_reason.lower()
+        assert len(sim_notifier.sent) == 0

@@ -222,16 +222,16 @@ def execute_recovery_for_order(
 
     # 4. If policy blocks or holds, never create a link or send notification
     if not decision.should_contact_customer:
-        action.status = (
-            "held"
-            if decision.action
-            in {
-                PolicyAction.HOLD_UNTIL_RESOLUTION,
-                PolicyAction.DEFER_QUIET_HOURS,
-                PolicyAction.ALERT_MERCHANT_HOLD,
-            }
-            else "blocked"
-        )
+        if decision.action == PolicyAction.HUMAN_REVIEW_NO_CONTACT:
+            action.status = "pending_approval"
+        elif decision.action in {
+            PolicyAction.HOLD_UNTIL_RESOLUTION,
+            PolicyAction.DEFER_QUIET_HOURS,
+            PolicyAction.ALERT_MERCHANT_HOLD,
+        }:
+            action.status = "held"
+        else:
+            action.status = "blocked"
         _log_audit(
             db,
             actor="executor",

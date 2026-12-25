@@ -66,7 +66,7 @@ def classify_incident_rules(bundle: IncidentEvidenceBundle) -> InvestigationReco
     ) / total_fail
     has_recent_change = chg["count"] > 0
     bad_req_share = by_code.get("BAD_REQUEST_ERROR", 0) / total_fail
-    if by_source.get("merchant", 0) / total_fail >= 0.40 or (
+    if merchant_share >= 0.40 or (
         has_recent_change and bad_req_share >= 0.40
     ):
         supporting.append(err_id)
@@ -120,7 +120,11 @@ def classify_incident_rules(bundle: IncidentEvidenceBundle) -> InvestigationReco
             contradictory_evidence_ids=[],
             unknowns=unknowns,
             recommended_hint="offer_alternative",
-            human_review_required=bool(unknowns and not has_bank_or_vpa_dt),
+            human_review_required=bool(
+                not has_bank_or_vpa_dt
+                and bank_err_share < 0.50
+                and "missing_bank_or_vpa_identifier" in unknowns
+            ),
         )
         return _wrap_record(out, tools.tool_calls_used, t0)
 
