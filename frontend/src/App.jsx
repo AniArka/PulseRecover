@@ -18,6 +18,7 @@ const TABS = [
   { id: "detail", label: "3. Incident Detail" },
   { id: "queue", label: "4. Recovery Queue" },
   { id: "audit", label: "5. Audit Timeline" },
+  { id: "story", label: "6. Order Story" },
 ];
 
 export default function App() {
@@ -27,6 +28,8 @@ export default function App() {
   const [metrics, setMetrics] = useState(null);
   const [incidents, setIncidents] = useState([]);
   const [selectedIncident, setSelectedIncident] = useState(null);
+  const [selectedOrderTimeline, setSelectedOrderTimeline] = useState(null);
+  const [orderLookupId, setOrderLookupId] = useState("");
   const [actions, setActions] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [error, setError] = useState("");
@@ -72,6 +75,19 @@ export default function App() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  async function openOrderStory(orderId) {
+    if (!orderId) return;
+    setError("");
+    try {
+      const tl = await apiFetch(`/api/orders/${orderId}/timeline`);
+      setSelectedOrderTimeline(tl);
+      setOrderLookupId(orderId);
+      setTab("story");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
 
   async function openIncidentDetail(id) {
     setError("");
@@ -333,7 +349,11 @@ export default function App() {
                   <tbody>
                     {selectedIncident.affected_orders.map((o) => (
                       <tr key={o.id}>
-                        <td>{o.id}</td>
+                        <td>
+                          <button className="link-btn" onClick={() => openOrderStory(o.id)}>
+                            {o.id}
+                          </button>
+                        </td>
                         <td>₹{(o.amount / 100).toFixed(2)}</td>
                         <td>{o.status}</td>
                         <td>{o.recovery_status}</td>
@@ -457,26 +477,36 @@ export default function App() {
           <table>
             <thead>
               <tr>
-                <th>Action ID</th>
-                <th>Order ID</th>
+                <th>Order</th>
                 <th>Status</th>
-                <th>Link ID</th>
-                <th>Policy Decision Reason</th>
+                <th>Why (Plain English)</th>
+                <th>Link</th>
                 <th>Operator Control</th>
               </tr>
             </thead>
             <tbody>
               {actions.map((a) => (
                 <tr key={a.id}>
-                  <td>{a.id}</td>
-                  <td>{a.order_id}</td>
                   <td>
-                    <span className={`badge ${a.status === "pending_approval" ? "pending" : a.status === "sent" ? "fact" : "danger"}`}>
+                    <button className="link-btn" onClick={() => openOrderStory(a.order_id)}>
+                      {a.order_id}
+                    </button>
+                    <div className="card-label">step {a.step}</div>
+                  </td>
+                  <td>
+                    <span className={`badge ${a.status === "pending_approval" ? "pending" : a.status === "sent" ? "fact" : a.status === "held" ? "stat" : "danger"}`}>
                       {a.status}
                     </span>
                   </td>
+                  <td>
+                    <div>{a.plain_why || a.decision_reason}</div>
+                    <details className="raw-json">
+                      <summary>Details</summary>
+                      <div className="card-label">Action: <code>{a.id}</code></div>
+                      <div className="card-label">Rule: <code>{a.decision_reason}</code></div>
+                    </details>
+                  </td>
                   <td>{a.link_id || "—"}</td>
-                  <td>{a.decision_reason}</td>
                   <td>
                     {a.status === "pending_approval" ? (
                       <>
@@ -487,7 +517,7 @@ export default function App() {
                   </td>
                 </tr>
               ))}
-              {actions.length === 0 && <tr><td colSpan={6}>No recovery actions queued yet.</td></tr>}
+              {actions.length === 0 && <tr><td colSpan={5}>No recovery actions queued yet.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -519,6 +549,88 @@ export default function App() {
               {auditLogs.length === 0 && <tr><td colSpan={5}>No audit entries yet.</td></tr>}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {tab === "story" && (
+        <div className="card">
+          <div className="hyp-header">
+            <h3 style={{ margin: 0 }}>One-Order Story</h3>
+            <div className="controls">
+              <input
+                className="key-input"
+                style={{ width: 220 }}
+                value={orderLookupId}
+                onChange={(e) => setOrderLookupId(e.target.value)}
+                placeholder="Order ID (ord_...)"
+              />
+              <button className="primary" onClick={() => openOrderStory(orderLookupId)} disabled={busy || !orderLookupId}>
+                Load Story
+              </button>
+            </div>
+          </div>
+
+          {actions.length > 0 && (
+            <div className="pill-row">
+              {actions.slice(0, 6).map((a) => (
+                <button key={a.id} onClick={() => openOrderStory(a.order_id)}>
+                  {a.order_id} ({a.status})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {selectedOrderTimeline ? (
+            <>
+              <p>
+                <strong>Order:</strong> <code>{selectedOrderTimeline.order.id}</code> &middot;{" "}
+                <strong>Amount:</strong> ₹{(selectedOrderTimeline.order.amount / 100).toFixed(2)} &middot;{" "}
+                <strong>Status:</strong>{" "}
+                <span className={`badge ${selectedOrderTimeline.order.status === "paid" ? "fact" : "pending"}`}>
+                  {selectedOrderTimeline.order.status}
+                </span>{" "}
+                &middot; <strong>Recovery:</strong> {selectedOrderTimeline.order.recovery_status}
+              </p>
+
+              <div className="story-list">
+                {(selectedOrderTimeline.story || []).map((step, i) => (
+                  <div className="story-step" key={i}>
+                    <div className="story-head">
+                      <span className="story-time">{step.time_ist}</span>
+                      <span
+                        className={`badge ${
+                          step.label === "Paid"
+                            ? "fact"
+                            : step.label === "Failed" || step.label === "Stopped" || step.label === "Late Failure Blocked"
+                            ? "danger"
+                            : step.label === "Needs Review"
+                            ? "pending"
+                            : "stat"
+                        }`}
+                      >
+                        {step.label}
+                      </span>
+                      <span className={`badge ${step.origin === "real_test_mode" ? "fact" : "ai"}`}>
+                        {step.origin === "real_test_mode" ? "Real (Test Mode)" : "Simulated"}
+                      </span>
+                    </div>
+                    <div className="story-summary">{step.summary}</div>
+                    <details className="raw-json">
+                      <summary>Details</summary>
+                      <pre>{JSON.stringify(step.details, null, 2)}</pre>
+                    </details>
+                  </div>
+                ))}
+              </div>
+
+              <details className="raw-json" style={{ marginTop: 12 }}>
+                <summary>Show full raw timeline JSON</summary>
+                <pre>{JSON.stringify(selectedOrderTimeline, null, 2)}</pre>
+              </details>
+            </>
+          ) : (
+            <p>Select an order from Incident Detail or Recovery Queue, or paste an Order ID above.</p>
+          )}
         </div>
       )}
     </div>
