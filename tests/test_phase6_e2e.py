@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,22 +58,38 @@ def e2e_ctx(tmp_path):
 
 
 def test_end_to_end_demo_flow_and_late_failure_blocked(e2e_ctx) -> None:
-    client, SessionFactory, settings, _, sim_notifier = e2e_ctx
+    client, SessionFactory, settings, sim_adapter, sim_notifier = e2e_ctx
     admin_hdr = {"X-Admin-Key": settings.admin_api_key}
     sim_hdr = {"X-Simulator-Key": settings.simulator_api_key}
 
-    # 1. Seed demo incident + standard order + high-value order
+    # 1. Seed demo incident + standard order + high-value order (holds by default during active incident)
     seed_resp = client.post("/dev/simulator/seed-demo", headers=sim_hdr)
     assert seed_resp.status_code == 200
     seed_data = seed_resp.json()
     inc_id = seed_data["incident_id"]
 
-    # 2. Investigate incident via read-only investigator
-    inv_resp = client.post(f"/api/incidents/{inc_id}/investigate", headers=admin_hdr)
-    assert inv_resp.status_code == 200
-    assert inv_resp.json()["output"]["cause"] == "bank_degradation"
+    # During open incident, both orders are held by default (no wasted nudges sent)
+    actions_held = client.get("/api/recovery-actions", headers=admin_hdr).json()
+    assert len(actions_held) == 2
+    assert all(a["status"] == "held" for a in actions_held)
 
-    # 3. Verify one action is pending_approval (high-value order) and approve it
+    # 2. Resolve the incident, then advance worker by 35 minutes -> re-check fires automatically
+    res_resp = client.post(
+        "/dev/simulator/downtime",
+        headers=sim_hdr,
+        json={"method": "upi", "vpa_handle": "oksbi", "status": "resolved"},
+    )
+    assert res_resp.status_code == 200
+
+    with SessionFactory() as db:
+        drain_jobs(
+            db,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            now=DAYTIME_UTC + timedelta(minutes=35),
+        )
+
+    # 3. Standard order is now 'sent', high-value order is 'pending_approval'; approve high-value
     actions = client.get("/api/recovery-actions", headers=admin_hdr).json()
     pending = [a for a in actions if a["status"] == "pending_approval"]
     assert len(pending) == 1

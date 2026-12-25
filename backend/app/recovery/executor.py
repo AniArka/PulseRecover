@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.db.models import Action, AuditLog, Incident, Order, Payment
-from backend.app.policies.engine import PolicyAction, PolicyInput, evaluate_policy
+from backend.app.policies.engine import PolicyAction, PolicyDecision, PolicyInput, evaluate_policy
 from backend.app.policies.policy_config import PolicyConfig
 from backend.app.recovery.notifications import SimulatedNotificationSender
 from backend.app.recovery.payment_links import PaymentLinkAdapter, PaymentLinkResult
@@ -101,7 +101,7 @@ def _create_link_with_timeout_reconciliation(
         )
 
 
-def execute_recovery_for_order(
+def execute_recovery_with_decision(
     db: Session,
     *,
     order_id: str,
@@ -116,7 +116,7 @@ def execute_recovery_for_order(
     diagnosis_uncertain: bool = False,
     healthy_alternative_available: bool | None = None,
     alternative_method: str | None = None,
-) -> Action:
+) -> tuple[Action, PolicyDecision | None]:
     """Run full pre-send verification, policy evaluation, link creation, and simulated send."""
     cfg = cfg or PolicyConfig()
     now = now_utc or datetime.now(timezone.utc)
@@ -125,7 +125,7 @@ def execute_recovery_for_order(
     # 1. Action idempotency check (crash recovery / retry safety)
     existing = db.scalar(select(Action).where(Action.idempotency_key == idem_key))
     if existing is not None and existing.status in {"sent", "blocked", "rejected"}:
-        return existing
+        return existing, None
 
     # 2. Re-fetch latest order & payment state
     order = db.get(Order, order_id)
@@ -200,9 +200,11 @@ def execute_recovery_for_order(
         healthy_alternative_available=healthy_alt_flag,
         alternative_method=alt_method_val,
         kill_switch_enabled=kill_switch,
+        approved_by_merchant=approved_by_merchant,
     )
     decision = evaluate_policy(inp, cfg)
 
+    prev_status = existing.status if existing is not None else None
     if existing is None:
         action = Action(
             id=f"act_{uuid.uuid4().hex[:16]}",
@@ -218,6 +220,7 @@ def execute_recovery_for_order(
         db.flush()
     else:
         action = existing
+        action.incident_id = incident_id
         action.decision_reason = decision.reason
 
     # 4. If policy blocks or holds, never create a link or send notification
@@ -232,32 +235,34 @@ def execute_recovery_for_order(
             action.status = "held"
         else:
             action.status = "blocked"
-        _log_audit(
-            db,
-            actor="executor",
-            object_type="action",
-            object_id=action.id,
-            decision=decision.action.value,
-            reason=decision.reason,
-            policy_version=cfg.policy_version,
-        )
+        if prev_status != action.status:
+            _log_audit(
+                db,
+                actor="executor",
+                object_type="action",
+                object_id=action.id,
+                decision=decision.action.value,
+                reason=decision.reason,
+                policy_version=cfg.policy_version,
+            )
         db.commit()
-        return action
+        return action, decision
 
     # 5. Approval gate (high-value orders, etc.)
     if decision.requires_approval and not approved_by_merchant:
         action.status = "pending_approval"
-        _log_audit(
-            db,
-            actor="executor",
-            object_type="action",
-            object_id=action.id,
-            decision="pending_approval",
-            reason=f"Approval required: {decision.reason}",
-            policy_version=cfg.policy_version,
-        )
+        if prev_status != action.status:
+            _log_audit(
+                db,
+                actor="executor",
+                object_type="action",
+                object_id=action.id,
+                decision="pending_approval",
+                reason=f"Approval required: {decision.reason}",
+                policy_version=cfg.policy_version,
+            )
         db.commit()
-        return action
+        return action, decision
 
     # 6. Check if link was already created (e.g. worker crashed after link creation before sending!)
     ref_id = f"{order.id}_s{step}"
@@ -310,4 +315,10 @@ def execute_recovery_for_order(
         },
     )
     db.commit()
+    return action, decision
+
+
+def execute_recovery_for_order(db: Session, **kwargs) -> Action:
+    """Backward-compatible wrapper returning only the persisted Action."""
+    action, _ = execute_recovery_with_decision(db, **kwargs)
     return action

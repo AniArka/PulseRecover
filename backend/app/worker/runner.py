@@ -1,4 +1,4 @@
-"""Database-backed durable job worker with atomic leases, recovery scheduling, and dead-lettering."""
+"""Database-backed durable job worker with atomic leases, recovery scheduling, and auto-detection."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.config import Settings, get_settings
 from backend.app.db.models import Event, Incident, Job, Order, Payment
-from backend.app.investigator.agent import InvestigatorAgent
-from backend.app.investigator.groq_client import GroqInvestigatorClient
+from backend.app.incidents.sync import sync_detected_incidents
 from backend.app.payments.normalizer import normalize_payment_event
 from backend.app.payments.reconciler import ProviderStateFetcher, apply_payment_event
-from backend.app.recovery.executor import execute_recovery_for_order
+from backend.app.policies.engine import PolicyAction
+from backend.app.policies.policy_config import PolicyConfig
+from backend.app.recovery.executor import execute_recovery_with_decision
 from backend.app.recovery.notifications import SimulatedNotificationSender
 from backend.app.recovery.payment_links import (
     PaymentLinkAdapter,
@@ -117,12 +118,21 @@ def claim_next_job(db: Session, now: datetime | None = None) -> Job | None:
     return db.get(Job, candidate_id)
 
 
-def _enqueue_recovery_job(db: Session, order_id: str, step: int, run_after: datetime) -> None:
-    """Queue a bounded recovery execution job if one isn't already pending for this order+step."""
+def _enqueue_recovery_job(
+    db: Session,
+    order_id: str,
+    step: int,
+    run_after: datetime,
+    *,
+    exclude_job_id: str | None = None,
+) -> None:
+    """Queue a bounded recovery execution job if one isn't already queued for this order+step."""
     existing_pending = db.scalars(
         select(Job).where(Job.job_type == "schedule_recovery", Job.status.in_(["pending", "leased"]))
     ).all()
     for j in existing_pending:
+        if exclude_job_id and j.id == exclude_job_id:
+            continue
         if j.payload_json.get("order_id") == order_id and j.payload_json.get("step") == step:
             return
     db.add(
@@ -146,6 +156,7 @@ def process_job(
 ) -> None:
     """Execute a claimed job idempotently and update status or dead-letter."""
     settings = get_settings()
+    cfg = PolicyConfig()
     eff_now = now or _utcnow()
     try:
         if job.job_type == "process_event":
@@ -176,17 +187,48 @@ def process_job(
                 inc_id, diag_cause, diag_uncertain = _extract_diagnosis_for_order(db, order_id)
                 eff_adapter = adapter or build_default_adapter(settings)
                 eff_notifier = notifier or SimulatedNotificationSender()
-                execute_recovery_for_order(
+                action, decision = execute_recovery_with_decision(
                     db,
                     order_id=order_id,
                     step=step,
                     adapter=eff_adapter,
                     notifier=eff_notifier,
+                    cfg=cfg,
                     now_utc=eff_now,
                     incident_id=inc_id,
                     diagnosed_cause=diag_cause,
                     diagnosis_uncertain=diag_uncertain,
                 )
+                if decision is not None:
+                    if decision.action == PolicyAction.DEFER_QUIET_HOURS:
+                        next_t = (
+                            decision.defer_until + timedelta(seconds=5)
+                            if decision.defer_until is not None
+                            else eff_now + timedelta(minutes=30)
+                        )
+                        _enqueue_recovery_job(
+                            db, order_id, step=step, run_after=next_t, exclude_job_id=job.id
+                        )
+                    elif decision.action == PolicyAction.HOLD_UNTIL_RESOLUTION:
+                        _enqueue_recovery_job(
+                            db,
+                            order_id,
+                            step=step,
+                            run_after=eff_now + timedelta(minutes=30),
+                            exclude_job_id=job.id,
+                        )
+                    elif (
+                        action.status == "sent"
+                        and step < cfg.max_messages_48h
+                        and decision.action != PolicyAction.SEND_REMINDER_LINK
+                    ):
+                        _enqueue_recovery_job(
+                            db,
+                            order_id,
+                            step=step + 1,
+                            run_after=eff_now + timedelta(hours=cfg.followup_delay_hours),
+                            exclude_job_id=job.id,
+                        )
 
         job.status = "completed"
         job.lease_until = None
@@ -238,12 +280,17 @@ async def run_worker_loop(
     poll_interval_seconds: float = 0.5,
     adapter: PaymentLinkAdapter | None = None,
     notifier: SimulatedNotificationSender | None = None,
+    detect_every_ticks: int = 10,
 ) -> None:
-    """Async background worker loop that drains pending DB jobs continuously."""
+    """Async background worker loop that drains jobs and runs periodic incident detection."""
+    tick = 0
     while not stop_event.is_set():
+        tick += 1
         try:
             with session_factory() as db:
                 drain_jobs(db, max_jobs=20, adapter=adapter, notifier=notifier)
+                if detect_every_ticks > 0 and tick % detect_every_ticks == 0:
+                    sync_detected_incidents(db)
         except Exception:
             logger.exception("Background worker tick failed")
         try:

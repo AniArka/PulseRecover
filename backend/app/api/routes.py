@@ -16,8 +16,7 @@ from backend.app.attribution.service import compute_dashboard_metrics
 from backend.app.config import Settings, get_settings
 from backend.app.db.models import Action, AuditLog, Event, Incident, Order, Payment
 from backend.app.db.session import get_db
-from backend.app.incidents.detector import AttemptSample, detect_incidents
-from backend.app.incidents.downtime import NormalizedDowntimeSignal
+from backend.app.incidents.sync import sync_detected_incidents
 from backend.app.ingestion.service import ingest_event
 from backend.app.ingestion.signature import verify_razorpay_signature
 from backend.app.investigator.agent import InvestigatorAgent
@@ -318,112 +317,33 @@ def seed_demo_scenario(
     drain_jobs(db, max_jobs=10, now=now)
 
     # 4. Run real statistical detector over DB payments
-    det_res = run_incident_detector(db)
+    det_res = sync_detected_incidents(db)
     inc_id = det_res["incident_ids"][0] if det_res["incident_ids"] else None
     if inc_id is None:
         existing_inc = db.scalar(select(Incident).where(Incident.status == "open").order_by(Incident.started_at.desc()))
         inc_id = existing_inc.id if existing_inc else None
 
-    # 5. Run investigator and pass its validated diagnosis into policy execution
-    diag_cause = None
-    diag_uncertain = False
+    # 5. Run investigator, then run queued schedule_recovery jobs (holding by default during active incident)
     if inc_id is not None:
-        inv_res = investigate_incident(inc_id, db=db, agent=agent)
-        inv_out = inv_res.get("output") or {}
-        diag_cause = inv_out.get("cause")
-        diag_uncertain = (
-            bool(inv_out.get("human_review_required"))
-            or bool(inv_out.get("contradictory_evidence_ids"))
-            or (diag_cause == "unclear")
-        )
+        investigate_incident(inc_id, db=db, agent=agent)
+
+    drain_jobs(
+        db,
+        max_jobs=20,
+        adapter=adapter,
+        notifier=notifier,
+        now=now + timedelta(seconds=10),
+    )
 
     orders = db.scalars(select(Order).where(Order.reference_id.in_(created_refs))).all()
-    action_ids = []
-    for o in orders:
-        act = execute_recovery_for_order(
-            db,
-            order_id=o.id,
-            step=1,
-            adapter=adapter,
-            notifier=notifier,
-            incident_id=inc_id,
-            diagnosed_cause=diag_cause,
-            diagnosis_uncertain=diag_uncertain,
-            healthy_alternative_available=True,
-            alternative_method="netbanking",
-            now_utc=now,
-        )
-        action_ids.append(act.id)
-
-    return {"incident_id": inc_id, "order_ids": [o.id for o in orders], "action_ids": action_ids}
+    actions = db.scalars(select(Action).where(Action.order_id.in_([o.id for o in orders]))).all()
+    return {"incident_id": inc_id, "order_ids": [o.id for o in orders], "action_ids": [a.id for a in actions]}
 
 
 @router.post("/api/incidents/detect", dependencies=[Depends(_require_admin)])
 def run_incident_detector(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Run statistical + downtime incident detection over persisted payment attempts."""
-    payments = db.scalars(select(Payment)).all()
-    if not payments:
-        return {"detected": 0, "incident_ids": []}
-
-    samples = []
-    for p in payments:
-        seg = p.segment_fields_json or {}
-        if p.provider_updated_at and p.provider_updated_at > 0:
-            ts = datetime.fromtimestamp(int(p.provider_updated_at), tz=timezone.utc)
-        else:
-            ts = p.updated_at
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
-        samples.append(
-            AttemptSample(
-                timestamp=ts,
-                method=p.method or "upi",
-                vpa_handle=seg.get("vpa_handle"),
-                bank=seg.get("bank"),
-                failed=(p.status == "FAILED"),
-                error_reason=p.error_reason,
-                error_source=seg.get("error_source"),
-            )
-        )
-    samples.sort(key=lambda s: s.timestamp)
-    start_t = samples[0].timestamp
-    end_t = samples[-1].timestamp + timedelta(minutes=5)
-    summary = detect_incidents(samples, [], start_t, end_t)
-
-    existing_incidents = db.scalars(select(Incident)).all()
-    created_ids = []
-    for det in summary.incidents:
-        # Deduplicate against existing incidents for the same segment & overlapping time window
-        duplicate = False
-        for ex in existing_incidents:
-            if ex.segment_json != det.segment:
-                continue
-            ex_start = ex.started_at if ex.started_at.tzinfo else ex.started_at.replace(tzinfo=timezone.utc)
-            ex_end = (
-                (ex.resolved_at if ex.resolved_at.tzinfo else ex.resolved_at.replace(tzinfo=timezone.utc))
-                if ex.resolved_at
-                else None
-            )
-            if ex.status == "open" or (ex_end is not None and abs((ex_start - det.detected_at).total_seconds()) < 1800):
-                duplicate = True
-                break
-        if duplicate:
-            continue
-
-        inc = Incident(
-            id=f"inc_db_{uuid.uuid4().hex[:12]}",
-            segment_json=det.segment,
-            started_at=det.detected_at,
-            resolved_at=det.resolved_at,
-            status=det.status,
-            detector_version=det.detector_version,
-            evidence_json=det.evidence,
-        )
-        db.add(inc)
-        existing_incidents.append(inc)
-        created_ids.append(inc.id)
-    db.commit()
-    return {"detected": len(created_ids), "incident_ids": created_ids}
+    """Run statistical detector over persisted payment attempts and sync open/resolved incidents."""
+    return sync_detected_incidents(db)
 
 
 @router.get("/api/incidents", dependencies=[Depends(_require_admin)])

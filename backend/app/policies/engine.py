@@ -54,6 +54,7 @@ class PolicyInput:
     alternative_method: str | None = None
     # Controls
     kill_switch_enabled: bool = False
+    approved_by_merchant: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,8 @@ def evaluate_policy(inp: PolicyInput, cfg: PolicyConfig | None = None) -> Policy
         )
 
     # Uncertainty / contradictory evidence escalates to human review without contacting customer
-    if inp.diagnosis_uncertain:
+    # (Merchant approval overrides ONLY this uncertainty check, never safety/consent/quiet-hours/limits)
+    if inp.diagnosis_uncertain and not inp.approved_by_merchant:
         return PolicyDecision(
             14,
             PolicyAction.HUMAN_REVIEW_NO_CONTACT,

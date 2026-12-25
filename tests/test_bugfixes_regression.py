@@ -473,3 +473,219 @@ def test_credibility6_and_7_real_baseline_and_diagnosis_drives_policy(bug_ctx) -
         assert act.status == "held"
         assert "merchant integration error" in act.decision_reason.lower()
         assert len(sim_notifier.sent) == 0
+
+
+def test_mustfix1_hold_and_quiet_hours_requeue_and_followup_step2(bug_ctx) -> None:
+    """Must fix 1 & Still open: held orders, quiet-hours deferrals, and step-2 follow-ups run automatically."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
+
+    # Part A: Open incident -> order held -> incident resolved -> worker +35m later sends step 1 & schedules step 2
+    with SessionFactory() as db:
+        inc = Incident(
+            id="inc_hold_resume",
+            segment_json={"method": "upi", "vpa_handle": "oksbi"},
+            started_at=daytime - timedelta(minutes=10),
+            status="open",
+            detector_version="sim_downtime_v1",
+            evidence_json={"signal_types": ["provider_downtime"]},
+        )
+        db.add(inc)
+        db.commit()
+
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_hold_resume_1",
+            run_after=daytime,
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_hold_resume_1",
+                            "order_id": "order_hold_resume_1",
+                            "amount": 90_000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "buyer@oksbi",
+                            "created_at": int(daytime.timestamp()),
+                        }
+                    }
+                }
+            },
+        )
+        drain_jobs(db, now=daytime, adapter=sim_adapter, notifier=sim_notifier)
+        drain_jobs(db, now=daytime + timedelta(seconds=10), adapter=sim_adapter, notifier=sim_notifier)
+
+        act = db.scalar(select(Action).join(Order).where(Order.provider_order_id == "order_hold_resume_1"))
+        assert act is not None and act.status == "held"
+        # A 30-min recheck job MUST be pending!
+        recheck_job = db.scalar(select(Job).where(Job.job_type == "schedule_recovery", Job.status == "pending"))
+        assert recheck_job is not None
+
+        # Resolve incident, then advance worker 3 hours later
+        inc_db = db.get(Incident, "inc_hold_resume")
+        inc_db.status = "resolved"
+        inc_db.resolved_at = daytime + timedelta(minutes=25)
+        db.commit()
+
+        drain_jobs(db, now=daytime + timedelta(hours=3), adapter=sim_adapter, notifier=sim_notifier)
+        refreshed = db.get(Action, act.id)
+        assert refreshed.status == "sent"
+        assert refreshed.link_id is not None
+
+        # And a step-2 follow-up job (+12h) is now queued!
+        step2_job = db.scalar(select(Job).where(Job.job_type == "schedule_recovery", Job.status == "pending"))
+        assert step2_job is not None
+        assert step2_job.payload_json["step"] == 2
+
+        # At +15h05m (02:35 AM IST = quiet hours!), step 2 defers ('held') and re-queues for 09:00 IST
+        drain_jobs(db, now=daytime + timedelta(hours=15, minutes=5), adapter=sim_adapter, notifier=sim_notifier)
+        acts_night = db.scalars(select(Action).where(Action.order_id == refreshed.order_id).order_by(Action.step.asc())).all()
+        assert len(acts_night) == 2
+        assert acts_night[0].status == "sent" and acts_night[1].status == "held"
+
+        # At +22h (09:30 AM IST = permitted window!), step 2 executes automatically
+        drain_jobs(db, now=daytime + timedelta(hours=22), adapter=sim_adapter, notifier=sim_notifier)
+        acts = db.scalars(select(Action).where(Action.order_id == refreshed.order_id)).all()
+        assert len(acts) == 2
+        assert all(a.status == "sent" for a in acts)
+
+    # Part B: Quiet hours deferral re-queues for 09:00 IST + 5s and sends automatically
+    quiet_night = datetime(2026, 1, 2, 18, 0, tzinfo=timezone.utc)  # 23:30 IST
+    with SessionFactory() as db:
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_quiet_requeue",
+            run_after=quiet_night,
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_quiet_rq",
+                            "order_id": "order_quiet_rq",
+                            "amount": 60_000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "night@ybl",
+                            "created_at": int(quiet_night.timestamp()),
+                        }
+                    }
+                }
+            },
+        )
+        drain_jobs(db, now=quiet_night, adapter=sim_adapter, notifier=sim_notifier)
+        drain_jobs(db, now=quiet_night + timedelta(seconds=10), adapter=sim_adapter, notifier=sim_notifier)
+
+        q_act = db.scalar(select(Action).join(Order).where(Order.provider_order_id == "order_quiet_rq"))
+        assert q_act.status == "held"
+
+        # Morning 09:01 IST (03:31 UTC on Jan 3) -> deferred job runs and sends!
+        morning_ist = datetime(2026, 1, 3, 3, 31, tzinfo=timezone.utc)
+        drain_jobs(db, now=morning_ist, adapter=sim_adapter, notifier=sim_notifier)
+        assert db.get(Action, q_act.id).status == "sent"
+
+
+def test_mustfix2_worker_auto_detects_and_auto_resolves_incidents(bug_ctx) -> None:
+    """Must fix 2: detector updates open incidents to resolved when traffic returns to normal."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    base_ts = int(datetime(2026, 1, 5, 10, 0, tzinfo=timezone.utc).timestamp())
+
+    with SessionFactory() as db:
+        # 120 baseline attempts (8% failure)
+        for i in range(120):
+            ts = base_ts + i * 60
+            db.add(Order(id=f"ord_ar_b_{i}", provider_order_id=f"pord_ar_b_{i}", amount=50000, currency="INR"))
+            db.add(Payment(id=f"pay_ar_b_{i}", order_id=f"ord_ar_b_{i}", provider_payment_id=f"ppay_ar_b_{i}", status="FAILED" if i % 12 == 0 else "CAPTURED", method="upi", segment_fields_json={"method": "upi", "vpa_handle": "ptaxis"}, provider_updated_at=ts))
+        # 20m spike (60 attempts @ 70% failure)
+        spike_ts = base_ts + 7200
+        for i in range(60):
+            ts = spike_ts + i * 20
+            db.add(Order(id=f"ord_ar_s_{i}", provider_order_id=f"pord_ar_s_{i}", amount=50000, currency="INR"))
+            db.add(Payment(id=f"pay_ar_s_{i}", order_id=f"ord_ar_s_{i}", provider_payment_id=f"ppay_ar_s_{i}", status="FAILED" if i < 42 else "CAPTURED", method="upi", segment_fields_json={"method": "upi", "vpa_handle": "ptaxis"}, provider_updated_at=ts))
+        db.commit()
+
+    # Worker / detect opens incident
+    r1 = client.post("/api/incidents/detect", headers=admin_hdr)
+    assert r1.status_code == 200 and r1.json()["detected"] == 1
+    inc_id = r1.json()["incident_ids"][0]
+
+    # Now add 35 minutes of normal recovery traffic (8% failure, >= 20 attempts per 10m window)
+    with SessionFactory() as db:
+        rec_ts = spike_ts + 1200
+        for i in range(105):
+            ts = rec_ts + i * 20
+            db.add(Order(id=f"ord_ar_r_{i}", provider_order_id=f"pord_ar_r_{i}", amount=50000, currency="INR"))
+            db.add(Payment(id=f"pay_ar_r_{i}", order_id=f"ord_ar_r_{i}", provider_payment_id=f"ppay_ar_r_{i}", status="FAILED" if i % 12 == 0 else "CAPTURED", method="upi", segment_fields_json={"method": "upi", "vpa_handle": "ptaxis"}, provider_updated_at=ts))
+        db.commit()
+
+    # Re-detection resolves the open incident rather than skipping it!
+    r2 = client.post("/api/incidents/detect", headers=admin_hdr)
+    assert r2.status_code == 200
+    assert r2.json()["detected"] == 0
+    assert r2.json()["resolved"] == 1
+    assert inc_id in r2.json()["resolved_ids"]
+
+
+def test_mustfix3_approving_unclear_case_sends_while_preserving_safety_rules(bug_ctx) -> None:
+    """Must fix 3: approving an 'unclear' case overrides uncertainty only, never safety/quiet-hours/limits."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)
+    quiet_night = datetime(2026, 1, 1, 18, 0, tzinfo=timezone.utc)
+
+    with SessionFactory() as db:
+        inc = Incident(
+            id="inc_unclear_01",
+            segment_json={"method": "upi", "vpa_handle": "ibl"},
+            started_at=daytime - timedelta(minutes=15),
+            resolved_at=daytime - timedelta(minutes=1),
+            status="resolved",
+            detector_version="det_v1.0.0",
+            evidence_json={"investigation": {"output": {"cause": "unclear", "unknowns": ["mixed_signals"], "human_review_required": True}}},
+        )
+        order = Order(
+            id="ord_unclear_1",
+            provider_order_id="pord_unclear_1",
+            amount=80_000,
+            currency="INR",
+            status="unpaid",
+            recovery_status="eligible",
+            created_at=daytime,
+        )
+        db.add(inc)
+        db.add(order)
+        db.flush()
+        act = execute_recovery_for_order(
+            db,
+            order_id=order.id,
+            step=1,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            incident_id=inc.id,
+            diagnosed_cause="unclear",
+            diagnosis_uncertain=True,
+            now_utc=daytime,
+        )
+        assert act.status == "pending_approval"
+        act_id = act.id
+
+    # 1. Approving during quiet hours STILL defers ('held')!
+    app.dependency_overrides[get_now_utc] = lambda: quiet_night
+    r_q = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_q.status_code == 200 and r_q.json()["status"] == "held"
+
+    # Reset to pending_approval and approve during daytime -> overrides uncertainty and sends!
+    with SessionFactory() as db:
+        a = db.get(Action, act_id)
+        a.status = "pending_approval"
+        db.commit()
+
+    app.dependency_overrides[get_now_utc] = lambda: daytime
+    r_ok = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_ok.status_code == 200 and r_ok.json()["status"] == "sent"
+    assert r_ok.json()["link_id"] is not None
