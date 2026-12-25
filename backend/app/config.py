@@ -18,6 +18,10 @@ class Settings:
     razorpay_webhook_secret: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
     simulator_api_key: str = os.getenv("SIMULATOR_API_KEY", "dev-simulator-key")
     admin_api_key: str = os.getenv("ADMIN_API_KEY", "dev-admin-key")
+    ai_provider: str = os.getenv("AI_PROVIDER", "rules")
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
+    groq_base_url: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     merchant_id: str = os.getenv("MERCHANT_ID", "merchant_demo_001")
     policy_version: str = "v1.0.0"
 
