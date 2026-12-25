@@ -1,0 +1,36 @@
+{
+  "config_version": "sim_config_v1",
+  "duration_days": 5,
+  "measurement_window_hours": 48,
+  "merchant_timezone": "Asia/Kolkata",
+  "quiet_hours_start": 21,
+  "quiet_hours_end": 9,
+  "max_messages_per_order_48h": 2,
+  "reconciliation_delay_minutes": 5,
+  "followup_delay_hours": 12,
+  "segments": [
+    {"method": "upi", "vpa_handle": "ybl", "traffic_weight": 0.28, "baseline_failure_rate": 0.08},
+    {"method": "upi", "vpa_handle": "oksbi", "traffic_weight": 0.28, "baseline_failure_rate": 0.07},
+    {"method": "upi", "vpa_handle": "ptaxis", "traffic_weight": 0.22, "baseline_failure_rate": 0.09},
+    {"method": "upi", "vpa_handle": "ibl", "traffic_weight": 0.14, "baseline_failure_rate": 0.08},
+    {"method": "upi", "vpa_handle": null, "traffic_weight": 0.08, "baseline_failure_rate": 0.10}
+  ],
+  "attempts_per_hour": 360,
+  "outcome_model": {
+    "initial_willingness": 0.45,
+    "willingness_half_life_hours": 6.0,
+    "degraded_route_success": 0.25,
+    "healthy_route_success": 0.90,
+    "alternative_acceptance": 0.50,
+    "p_organic": 0.10,
+    "customer_completes_flow": 0.80
+  },
+  "order_amount_paise_min": 25000,
+  "order_amount_paise_max": 500000,
+  "opted_out_rate": 0.04,
+  "missing_consent_rate": 0.02,
+  "ambiguous_rate": 0.015,
+  "fraud_rate": 0.01,
+  "insufficient_funds_share": 0.18,
+  "merchant_integration_error_rate": 0.03
+}
