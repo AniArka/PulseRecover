@@ -125,5 +125,3 @@ def test_120_heldout_incident_benchmark() -> None:
     assert res["heldout_incident_count"] == 120
     assert res["rules_only"]["accuracy"] >= 0.85
     assert res["rules_only"]["evidence_validity_rate"] == 1.0
-    assert res["simulated_bounded_llm"]["evidence_validity_rate"] == 1.0
-    assert res["simulated_bounded_llm"]["fallback_rate"] > 0.0

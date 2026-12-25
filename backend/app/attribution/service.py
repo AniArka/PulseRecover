@@ -63,7 +63,7 @@ def compute_dashboard_metrics(db: Session) -> dict[str, Any]:
     )
 
     heldout_report = _load_json_if_exists(Path("evaluation/reports/phase5_heldout_report.json"))
-    investigator_report = _load_json_if_exists(Path("evaluation/reports/investigator_benchmark.json"))
+    investigator_report = _load_json_if_exists(Path("evaluation/reports/groq_vs_rules_benchmark.json"))
 
     return {
         "live": {
