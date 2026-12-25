@@ -71,6 +71,11 @@ def get_investigator_agent(settings: Settings = Depends(get_settings)) -> Invest
     return InvestigatorAgent(llm_client=None)
 
 
+def get_now_utc() -> datetime:
+    """Return current UTC time (overridable in time-sensitive tests)."""
+    return datetime.now(timezone.utc)
+
+
 class SimulatorEventRequest(BaseModel):
     event_type: str = Field(..., examples=["payment.failed", "payment.captured"])
     provider_event_id: str | None = None
@@ -306,16 +311,19 @@ def seed_demo_scenario(
 @router.post("/api/incidents/detect", dependencies=[Depends(_require_admin)])
 def run_incident_detector(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Run statistical + downtime incident detection over persisted payment attempts."""
-    payments = db.scalars(select(Payment).order_by(Payment.updated_at.asc())).all()
+    payments = db.scalars(select(Payment)).all()
     if not payments:
         return {"detected": 0, "incident_ids": []}
 
     samples = []
     for p in payments:
         seg = p.segment_fields_json or {}
-        ts = p.updated_at
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
+        if p.provider_updated_at and p.provider_updated_at > 0:
+            ts = datetime.fromtimestamp(int(p.provider_updated_at), tz=timezone.utc)
+        else:
+            ts = p.updated_at
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
         samples.append(
             AttemptSample(
                 timestamp=ts,
@@ -327,12 +335,31 @@ def run_incident_detector(db: Session = Depends(get_db)) -> dict[str, Any]:
                 error_source=seg.get("error_source"),
             )
         )
-    start_t = min(s.timestamp for s in samples)
-    end_t = max(s.timestamp for s in samples) + timedelta(minutes=5)
+    samples.sort(key=lambda s: s.timestamp)
+    start_t = samples[0].timestamp
+    end_t = samples[-1].timestamp + timedelta(minutes=5)
     summary = detect_incidents(samples, [], start_t, end_t)
 
+    existing_incidents = db.scalars(select(Incident)).all()
     created_ids = []
     for det in summary.incidents:
+        # Deduplicate against existing incidents for the same segment & overlapping time window
+        duplicate = False
+        for ex in existing_incidents:
+            if ex.segment_json != det.segment:
+                continue
+            ex_start = ex.started_at if ex.started_at.tzinfo else ex.started_at.replace(tzinfo=timezone.utc)
+            ex_end = (
+                (ex.resolved_at if ex.resolved_at.tzinfo else ex.resolved_at.replace(tzinfo=timezone.utc))
+                if ex.resolved_at
+                else None
+            )
+            if ex.status == "open" or (ex_end is not None and abs((ex_start - det.detected_at).total_seconds()) < 1800):
+                duplicate = True
+                break
+        if duplicate:
+            continue
+
         inc = Incident(
             id=f"inc_db_{uuid.uuid4().hex[:12]}",
             segment_json=det.segment,
@@ -343,6 +370,7 @@ def run_incident_detector(db: Session = Depends(get_db)) -> dict[str, Any]:
             evidence_json=det.evidence,
         )
         db.add(inc)
+        existing_incidents.append(inc)
         created_ids.append(inc.id)
     db.commit()
     return {"detected": len(created_ids), "incident_ids": created_ids}
@@ -584,6 +612,7 @@ def approve_recovery_action(
     db: Session = Depends(get_db),
     adapter: PaymentLinkAdapter = Depends(get_payment_link_adapter),
     notifier: SimulatedNotificationSender = Depends(get_notifier),
+    now_utc: datetime = Depends(get_now_utc),
 ) -> dict[str, Any]:
     action = db.get(Action, action_id)
     if action is None:
@@ -591,6 +620,18 @@ def approve_recovery_action(
     if action.status != "pending_approval":
         raise HTTPException(status_code=400, detail=f"Action status is '{action.status}', not pending_approval")
 
+    diag_cause = None
+    diag_uncertain = False
+    if action.incident_id:
+        inc = db.get(Incident, action.incident_id)
+        if inc is not None:
+            inv_out = ((inc.evidence_json or {}).get("investigation") or {}).get("output") or {}
+            diag_cause = inv_out.get("cause")
+            diag_uncertain = bool(inv_out.get("unknowns")) or bool(inv_out.get("contradictory_evidence_ids")) or (
+                diag_cause == "unclear"
+            )
+
+    offer_alt = "alternative" in (action.decision_reason or "").lower()
     updated = execute_recovery_for_order(
         db,
         order_id=action.order_id,
@@ -599,9 +640,13 @@ def approve_recovery_action(
         notifier=notifier,
         approved_by_merchant=True,
         incident_id=action.incident_id,
-        now_utc=datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc),
+        diagnosed_cause=diag_cause,
+        diagnosis_uncertain=diag_uncertain,
+        healthy_alternative_available=offer_alt,
+        alternative_method="netbanking" if offer_alt else None,
+        now_utc=now_utc,
     )
-    return {"id": updated.id, "status": updated.status, "link_id": updated.link_id}
+    return {"id": updated.id, "status": updated.status, "link_id": updated.link_id, "decision_reason": updated.decision_reason}
 
 
 @router.post("/api/recovery-actions/{action_id}/reject", dependencies=[Depends(_require_admin)])
@@ -609,6 +654,11 @@ def reject_recovery_action(action_id: str, db: Session = Depends(get_db)) -> dic
     action = db.get(Action, action_id)
     if action is None:
         raise HTTPException(status_code=404, detail="Action not found")
+    if action.status != "pending_approval":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Action status is '{action.status}'; only pending_approval actions can be rejected",
+        )
     action.status = "rejected"
     db.add(
         AuditLog(

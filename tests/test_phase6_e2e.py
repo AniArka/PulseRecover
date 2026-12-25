@@ -13,7 +13,7 @@ from backend.app.db.models import Action, Order
 from backend.app.db.session import create_db_engine, create_session_factory, get_db, init_db
 from backend.app.ingestion.service import ingest_event
 from backend.app.main import app
-from backend.app.api.routes import get_notifier, get_payment_link_adapter
+from backend.app.api.routes import get_notifier, get_now_utc, get_payment_link_adapter
 from backend.app.recovery.executor import execute_recovery_for_order
 from backend.app.recovery.notifications import SimulatedNotificationSender
 from backend.app.recovery.payment_links import PaymentLinkResult, SimulatedPaymentLinkAdapter
@@ -49,6 +49,7 @@ def e2e_ctx(tmp_path):
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_payment_link_adapter] = lambda: sim_adapter
     app.dependency_overrides[get_notifier] = lambda: sim_notifier
+    app.dependency_overrides[get_now_utc] = lambda: DAYTIME_UTC
 
     client = TestClient(app)
     yield client, SessionFactory, settings, sim_adapter, sim_notifier
@@ -79,7 +80,7 @@ def test_end_to_end_demo_flow_and_late_failure_blocked(e2e_ctx) -> None:
     app_resp = client.post(f"/api/recovery-actions/{pending[0]['id']}/approve", headers=admin_hdr)
     assert app_resp.status_code == 200
     assert app_resp.json()["status"] == "sent"
-    assert app_resp.json()["link_id"].startswith("plink_sim_")
+    assert app_resp.json()["link_id"].startswith("plink_sim")
 
     # 4. Complete payment on standard order via simulated capture, then inject late failure
     std_order_id = [o_id for o_id in seed_data["order_ids"] if o_id != pending[0]["order_id"]][0]

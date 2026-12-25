@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import uuid
@@ -41,6 +42,7 @@ def ingest_event(
     payload: dict[str, Any],
     provider_event_id: str | None = None,
     job_type: str = "process_event",
+    run_after: datetime | None = None,
 ) -> IngestionResult:
     """Persist an event and its processing job atomically, deduplicating repeats.
 
@@ -75,6 +77,7 @@ def ingest_event(
         job_type=job_type,
         payload_json={"event_id": event_id, "source": source, "event_type": event_type},
         status="pending",
+        run_after=run_after or datetime.now(timezone.utc),
     )
 
     try:

@@ -88,7 +88,7 @@ def normalize_payment_event(
     if not payment_link_id:
         desc = entity.get("description")
         if isinstance(desc, str):
-            m = re.match(r"^#([A-Za-z0-9]+)$", desc.strip())
+            m = re.match(r"^#([A-Za-z0-9_]+)$", desc.strip())
             if m:
                 payment_link_id = f"plink_{m.group(1)}"
 

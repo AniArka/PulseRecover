@@ -22,8 +22,8 @@ const TABS = [
 
 export default function App() {
   const [tab, setTab] = useState("overview");
-  const [adminKey, setAdminKey] = useState("dev-admin-key");
-  const [simKey, setSimKey] = useState("dev-simulator-key");
+  const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem("pr_admin_key") || "");
+  const [simKey, setSimKey] = useState(() => sessionStorage.getItem("pr_sim_key") || "");
   const [metrics, setMetrics] = useState(null);
   const [incidents, setIncidents] = useState([]);
   const [selectedIncident, setSelectedIncident] = useState(null);
@@ -163,9 +163,23 @@ export default function App() {
             className="key-input"
             type="password"
             value={adminKey}
-            onChange={(e) => setAdminKey(e.target.value)}
+            onChange={(e) => {
+              setAdminKey(e.target.value);
+              sessionStorage.setItem("pr_admin_key", e.target.value);
+            }}
             placeholder="Admin Key"
             title="X-Admin-Key"
+          />
+          <input
+            className="key-input"
+            type="password"
+            value={simKey}
+            onChange={(e) => {
+              setSimKey(e.target.value);
+              sessionStorage.setItem("pr_sim_key", e.target.value);
+            }}
+            placeholder="Simulator Key"
+            title="X-Simulator-Key"
           />
           <button onClick={loadAll} disabled={busy}>Refresh</button>
           <button className="primary" onClick={handleSeedDemo} disabled={busy}>

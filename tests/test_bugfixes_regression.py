@@ -1,0 +1,385 @@
+"""Regression tests for Bugs 1-4 and smaller product/security fixes."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from backend.app.api.routes import get_notifier, get_now_utc, get_payment_link_adapter
+from backend.app.attribution.service import compute_dashboard_metrics
+from backend.app.config import Settings, get_settings
+from backend.app.db.models import Action, Event, Incident, Job, Order, Payment
+from backend.app.db.session import create_db_engine, create_session_factory, get_db, init_db
+from backend.app.ingestion.service import ingest_event
+from backend.app.main import app
+from backend.app.recovery.executor import execute_recovery_for_order
+from backend.app.recovery.notifications import SimulatedNotificationSender
+from backend.app.recovery.payment_links import SimulatedPaymentLinkAdapter
+from backend.app.worker.runner import drain_jobs, run_worker_loop
+
+
+def _sign(body: bytes, secret: str) -> str:
+    return hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+
+
+@pytest.fixture()
+def bug_ctx(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'bugs.db'}"
+    engine = create_db_engine(db_url)
+    init_db(engine)
+    SessionFactory = create_session_factory(engine)
+    settings = Settings(
+        app_env="development",
+        database_url=db_url,
+        razorpay_webhook_secret="whsec_bug_test",
+        simulator_api_key="sim_bug_test",
+        admin_api_key="admin_bug_test",
+        recovery_delay_seconds=5,
+    )
+    sim_adapter = SimulatedPaymentLinkAdapter()
+    sim_notifier = SimulatedNotificationSender()
+
+    def override_db():
+        db = SessionFactory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_payment_link_adapter] = lambda: sim_adapter
+    app.dependency_overrides[get_notifier] = lambda: sim_notifier
+
+    client = TestClient(app)
+    yield client, SessionFactory, settings, sim_adapter, sim_notifier
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def test_bug2_paid_recovery_link_closes_original_order(bug_ctx) -> None:
+    """Bug 2: payment_link.paid / payment.captured with <order_id>_s1 closes original order."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)
+
+    with SessionFactory() as db:
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_orig_fail_1",
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_orig_fail_1",
+                            "order_id": "order_orig_001",
+                            "amount": 150000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "buyer@oksbi",
+                            "error_code": "GATEWAY_ERROR",
+                            "created_at": 1700000000,
+                        }
+                    }
+                }
+            },
+        )
+        drain_jobs(db)
+        orig_order = db.scalar(select(Order).where(Order.provider_order_id == "order_orig_001"))
+        assert orig_order is not None
+
+        action = execute_recovery_for_order(
+            db,
+            order_id=orig_order.id,
+            step=1,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            now_utc=daytime,
+        )
+        assert action.status == "sent"
+        assert action.link_id is not None
+        link_suffix = action.link_id.replace("plink_", "")
+
+    # Now simulate Razorpay sending payment.captured for the NEW link order_id + description="#<link_suffix>"
+    cap_body = json.dumps(
+        {
+            "event": "payment.captured",
+            "created_at": 1700000600,
+            "payload": {
+                "payment": {
+                    "entity": {
+                        "id": "pay_via_link_001",
+                        "order_id": "order_razorpay_new_link_999",
+                        "amount": 150000,
+                        "currency": "INR",
+                        "method": "netbanking",
+                        "bank": "CNRB",
+                        "description": f"#{link_suffix}",
+                        "created_at": 1700000600,
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/webhooks/razorpay",
+        content=cap_body,
+        headers={
+            "X-Razorpay-Signature": _sign(cap_body, settings.razorpay_webhook_secret),
+            "X-Razorpay-Event-Id": "evt_link_captured_001",
+        },
+    )
+    assert resp.status_code == 200
+
+    with SessionFactory() as db:
+        drain_jobs(db)
+        # No second order was created!
+        assert db.scalar(select(func.count(Order.id))) == 1
+        refreshed = db.get(Order, orig_order.id)
+        assert refreshed.status == "paid"
+        assert refreshed.recovery_status == "completed"
+        metrics = compute_dashboard_metrics(db)
+        assert metrics["live"]["recovered_orders"] == 1
+        assert metrics["live"]["recovered_gmv_inr"] == 1500.0
+
+
+def test_bug1_background_worker_loop_processes_webhook_jobs(bug_ctx) -> None:
+    """Bug 1: background worker loop automatically claims and processes queued webhook jobs."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+
+    body = json.dumps(
+        {
+            "event": "payment.failed",
+            "created_at": 1700000100,
+            "payload": {
+                "payment": {
+                    "entity": {
+                        "id": "pay_bg_001",
+                        "order_id": "order_bg_001",
+                        "amount": 80000,
+                        "currency": "INR",
+                        "method": "upi",
+                        "created_at": 1700000100,
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/webhooks/razorpay",
+        content=body,
+        headers={
+            "X-Razorpay-Signature": _sign(body, settings.razorpay_webhook_secret),
+            "X-Razorpay-Event-Id": "evt_bg_001",
+        },
+    )
+    assert resp.status_code == 200
+
+    async def _run_briefly():
+        stop_event = asyncio.Event()
+        task = asyncio.create_task(
+            run_worker_loop(
+                SessionFactory,
+                stop_event,
+                poll_interval_seconds=0.05,
+                adapter=sim_adapter,
+                notifier=sim_notifier,
+            )
+        )
+        await asyncio.sleep(0.25)
+        stop_event.set()
+        await task
+
+    asyncio.run(_run_briefly())
+
+    with SessionFactory() as db:
+        evt = db.scalar(select(Event).where(Event.provider_event_id == "evt_bg_001"))
+        assert evt is not None and evt.processed_at is not None
+        order = db.scalar(select(Order).where(Order.provider_order_id == "order_bg_001"))
+        assert order is not None and order.status == "unpaid"
+
+
+def test_bug3_approval_respects_quiet_hours_and_48h_window(bug_ctx) -> None:
+    """Bug 3: approve endpoint uses injected/real time and obeys quiet hours & 48h expiry."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)   # 11:30 IST
+    quiet_night = datetime(2026, 1, 1, 18, 0, tzinfo=timezone.utc)  # 23:30 IST
+    expired_time = daytime + timedelta(hours=49)
+
+    with SessionFactory() as db:
+        order = Order(
+            id="ord_hv_quiet",
+            provider_order_id="order_ext_hv_quiet",
+            amount=550_000,
+            currency="INR",
+            status="unpaid",
+            recovery_status="eligible",
+            created_at=daytime,
+        )
+        db.add(order)
+        db.flush()
+        act = execute_recovery_for_order(
+            db,
+            order_id=order.id,
+            step=1,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            now_utc=daytime,
+        )
+        assert act.status == "pending_approval"
+        act_id = act.id
+
+    # 1. Approve during quiet hours -> held (deferred), NOT sent!
+    app.dependency_overrides[get_now_utc] = lambda: quiet_night
+    r_quiet = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_quiet.status_code == 200
+    assert r_quiet.json()["status"] == "held"
+
+    # Reset back to pending_approval and test >48h window expiry -> blocked!
+    with SessionFactory() as db:
+        a = db.get(Action, act_id)
+        a.status = "pending_approval"
+        db.commit()
+
+    app.dependency_overrides[get_now_utc] = lambda: expired_time
+    r_exp = client.post(f"/api/recovery-actions/{act_id}/approve", headers=admin_hdr)
+    assert r_exp.status_code == 200
+    assert r_exp.json()["status"] == "blocked"
+
+
+def test_bug4_failed_payment_automatically_schedules_and_executes_recovery(bug_ctx) -> None:
+    """Bug 4: failed payment automatically queues schedule_recovery and executes link send."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)
+
+    with SessionFactory() as db:
+        ingest_event(
+            db,
+            source="razorpay",
+            event_type="payment.failed",
+            provider_event_id="evt_auto_rec_1",
+            run_after=daytime,
+            payload={
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_auto_rec_1",
+                            "order_id": "order_auto_rec_1",
+                            "amount": 90_000,
+                            "currency": "INR",
+                            "method": "upi",
+                            "vpa": "user@ybl",
+                            "error_code": "GATEWAY_ERROR",
+                            "created_at": int(daytime.timestamp()),
+                        }
+                    }
+                }
+            },
+        )
+        # Step 1: process_event runs and schedules `schedule_recovery` job after delay
+        processed_1 = drain_jobs(db, now=daytime, adapter=sim_adapter, notifier=sim_notifier)
+        assert processed_1 == 1
+        sched_job = db.scalar(select(Job).where(Job.job_type == "schedule_recovery"))
+        assert sched_job is not None and sched_job.status == "pending"
+
+        # Step 2: once delay passes, worker executes recovery automatically
+        future = daytime + timedelta(seconds=10)
+        processed_2 = drain_jobs(db, now=future, adapter=sim_adapter, notifier=sim_notifier)
+        assert processed_2 == 1
+
+        act = db.scalar(select(Action))
+        assert act is not None and act.status == "sent"
+        assert act.link_id is not None
+        assert len(sim_notifier.sent) == 1
+
+
+def test_smaller_fixes_detect_dedup_reject_sent_and_prod_keys(bug_ctx) -> None:
+    """Covers duplicate detect prevention, reject on sent action, and prod default key refusal."""
+    client, SessionFactory, settings, sim_adapter, sim_notifier = bug_ctx
+    admin_hdr = {"X-Admin-Key": settings.admin_api_key}
+    daytime = datetime(2026, 1, 1, 6, 0, tzinfo=timezone.utc)
+
+    # 1. Prod refuses built-in default keys
+    with pytest.raises(RuntimeError):
+        Settings(app_env="production", admin_api_key="dev-admin-key").validate_startup()
+    with pytest.raises(RuntimeError):
+        Settings(app_env="production", admin_api_key="strong-prod-key", simulator_api_key="dev-simulator-key").validate_startup()
+
+    # 2. Reject on already-sent action returns 400
+    with SessionFactory() as db:
+        order = Order(
+            id="ord_rej_sent",
+            provider_order_id="order_ext_rej_sent",
+            amount=50_000,
+            currency="INR",
+            status="unpaid",
+            recovery_status="eligible",
+            created_at=daytime,
+        )
+        db.add(order)
+        db.flush()
+        act = execute_recovery_for_order(
+            db,
+            order_id=order.id,
+            step=1,
+            adapter=sim_adapter,
+            notifier=sim_notifier,
+            now_utc=daytime,
+        )
+        assert act.status == "sent"
+        act_id = act.id
+
+    r_rej = client.post(f"/api/recovery-actions/{act_id}/reject", headers=admin_hdr)
+    assert r_rej.status_code == 400
+
+    # 3. Repeated /api/incidents/detect calls do not duplicate incidents and use provider_updated_at
+    with SessionFactory() as db:
+        base_ts = int(datetime(2026, 1, 2, 10, 0, tzinfo=timezone.utc).timestamp())
+        # 2 hours of baseline (120 attempts @ 8% failure)
+        for i in range(120):
+            ts = base_ts + i * 60
+            db.add(Order(id=f"ord_b_{i}", provider_order_id=f"pord_b_{i}", amount=50000, currency="INR"))
+            db.add(
+                Payment(
+                    id=f"pay_b_{i}",
+                    order_id=f"ord_b_{i}",
+                    provider_payment_id=f"ppay_b_{i}",
+                    status="FAILED" if i % 12 == 0 else "CAPTURED",
+                    method="upi",
+                    segment_fields_json={"method": "upi", "vpa_handle": "oksbi"},
+                    provider_updated_at=ts,
+                )
+            )
+        # 20m spike (60 attempts @ 70% failure, 20s spacing -> 30 attempts per 10m window)
+        spike_ts = base_ts + 7200
+        for i in range(60):
+            ts = spike_ts + i * 20
+            db.add(Order(id=f"ord_s_{i}", provider_order_id=f"pord_s_{i}", amount=50000, currency="INR"))
+            db.add(
+                Payment(
+                    id=f"pay_s_{i}",
+                    order_id=f"ord_s_{i}",
+                    provider_payment_id=f"ppay_s_{i}",
+                    status="FAILED" if i < 42 else "CAPTURED",
+                    method="upi",
+                    segment_fields_json={"method": "upi", "vpa_handle": "oksbi"},
+                    provider_updated_at=ts,
+                )
+            )
+        db.commit()
+
+    r_det1 = client.post("/api/incidents/detect", headers=admin_hdr)
+    r_det2 = client.post("/api/incidents/detect", headers=admin_hdr)
+    assert r_det1.status_code == 200 and r_det1.json()["detected"] == 1
+    assert r_det2.status_code == 200 and r_det2.json()["detected"] == 0

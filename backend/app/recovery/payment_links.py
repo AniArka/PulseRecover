@@ -47,7 +47,7 @@ class SimulatedPaymentLinkAdapter:
     ) -> PaymentLinkResult:
         if reference_id in self._by_ref:
             return self._by_ref[reference_id]
-        link_id = f"plink_sim_{uuid.uuid4().hex[:12]}"
+        link_id = f"plink_sim{uuid.uuid4().hex[:12]}"
         res = PaymentLinkResult(
             link_id=link_id,
             short_url=f"https://rzp.io/rzp/sim_{link_id[-8:]}",

@@ -24,10 +24,24 @@ class Settings:
     groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     merchant_id: str = os.getenv("MERCHANT_ID", "merchant_demo_001")
     policy_version: str = "v1.0.0"
+    recovery_delay_seconds: int = int(os.getenv("RECOVERY_DELAY_SECONDS", "5"))
+    enable_background_worker: bool = os.getenv("ENABLE_BACKGROUND_WORKER", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
     @property
     def is_dev(self) -> bool:
         return self.app_env.lower() in {"development", "dev", "test"}
+
+    def validate_startup(self) -> None:
+        """Refuse to boot in non-development mode with built-in default credentials."""
+        if not self.is_dev:
+            if not self.admin_api_key or self.admin_api_key == "dev-admin-key":
+                raise RuntimeError("ADMIN_API_KEY must be set to a non-default secret outside development")
+            if not self.simulator_api_key or self.simulator_api_key == "dev-simulator-key":
+                raise RuntimeError("SIMULATOR_API_KEY must be set to a non-default secret outside development")
 
 
 def get_settings() -> Settings:

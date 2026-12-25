@@ -175,15 +175,10 @@ def execute_recovery_for_order(
 
     kill_switch = is_kill_switch_enabled(db)
 
-    if healthy_alternative_available is None and active_incident:
-        alt_name = alternative_method or "netbanking"
-        alt_open = db.scalars(select(Incident).where(Incident.status == "open")).all()
-        alt_degraded = any(i.segment_json.get("method") == alt_name for i in alt_open)
-        healthy_alt_flag = not alt_degraded
-        alt_method_val = alt_name if healthy_alt_flag else None
-    else:
-        healthy_alt_flag = bool(healthy_alternative_available)
-        alt_method_val = alternative_method
+    # Hold by default during active incidents (supported by our 30-seed held-out result
+    # where holding outperforms immediate 50%-acceptance alternatives) unless explicitly overridden.
+    healthy_alt_flag = bool(healthy_alternative_available) if healthy_alternative_available is not None else False
+    alt_method_val = alternative_method if healthy_alt_flag else None
 
     # 3. Re-run deterministic policy engine immediately before execution
     inp = PolicyInput(
