@@ -30,6 +30,9 @@ def _overlaps(det: DetectedIncident, inj_start, inj_end, det_end) -> bool:
 def _same_segment(det: DetectedIncident, inj_seg: dict) -> bool:
     if det.segment.get("method") != inj_seg.get("method"):
         return False
+    # If the injected incident affected all handles (vpa_handle=None), any handle under that method matches
+    if inj_seg.get("vpa_handle") is None:
+        return True
     return det.segment.get("vpa_handle") == inj_seg.get("vpa_handle")
 
 
