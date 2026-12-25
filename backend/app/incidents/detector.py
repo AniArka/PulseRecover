@@ -278,12 +278,20 @@ def detect_incidents(
                         inc.signal_types.append("merchant_anomaly")
             else:
                 if seg in open_incidents:
-                    # Pure provider-downtime incidents resolve immediately once provider reports resolved
+                    # Pure provider-downtime incidents resolve at the provider's resolved_at timestamp
                     if (
                         "merchant_anomaly" not in open_incidents[seg].signal_types
                         and "provider_downtime" in open_incidents[seg].signal_types
                     ):
-                        open_incidents[seg].resolved_at = tick
+                        ended_dts = [
+                            dt.resolved_at
+                            for dt in active_downtimes
+                            if dt.method == seg[0]
+                            and (dt.vpa_handle is None or dt.vpa_handle == seg[1])
+                            and (dt.bank is None or dt.bank == seg[2])
+                            and dt.resolved_at is not None
+                        ]
+                        open_incidents[seg].resolved_at = max(ended_dts) if ended_dts else tick
                         del open_incidents[seg]
                         normal_streak[seg] = 0
                         continue

@@ -91,7 +91,7 @@ def claim_next_job(db: Session, now: datetime | None = None) -> Job | None:
                 ),
             )
         )
-        .order_by(Job.created_at.asc())
+        .order_by(Job.job_type.asc(), Job.run_after.asc(), Job.created_at.asc())
         .limit(1)
     )
     if candidate_id is None:

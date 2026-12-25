@@ -30,7 +30,7 @@ def is_kill_switch_enabled(db: Session) -> bool:
     )
     if latest is not None:
         return latest.decision == "kill_switch_enabled"
-    return KillSwitchState.enabled
+    return False
 
 
 def set_kill_switch(db: Session, enabled: bool, actor: str = "merchant_admin") -> None:
@@ -58,10 +58,12 @@ def _log_audit(
     reason: str,
     policy_version: str | None = None,
     details: dict | None = None,
+    event_time: datetime | None = None,
 ) -> None:
     db.add(
         AuditLog(
             id=f"aud_{uuid.uuid4().hex[:16]}",
+            time=event_time or datetime.now(timezone.utc),
             actor=actor,
             object_type=object_type,
             object_id=object_id,
@@ -244,6 +246,7 @@ def execute_recovery_with_decision(
                 decision=decision.action.value,
                 reason=decision.reason,
                 policy_version=cfg.policy_version,
+                event_time=now,
             )
         db.commit()
         return action, decision
@@ -260,6 +263,7 @@ def execute_recovery_with_decision(
                 decision="pending_approval",
                 reason=f"Approval required: {decision.reason}",
                 policy_version=cfg.policy_version,
+                event_time=now,
             )
         db.commit()
         return action, decision
@@ -307,6 +311,7 @@ def execute_recovery_with_decision(
         decision="executed_recovery_send",
         reason=decision.reason,
         policy_version=cfg.policy_version,
+        event_time=now,
         details={
             "link_id": link_result.link_id,
             "short_url": link_result.short_url,

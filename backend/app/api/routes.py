@@ -13,8 +13,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from backend.app.attribution.service import compute_dashboard_metrics
+from backend.app.attribution.story import build_order_story
 from backend.app.config import Settings, get_settings
-from backend.app.db.models import Action, AuditLog, Event, Incident, Order, Payment
+from backend.app.db.models import Action, AuditLog, Event, Incident, Job, Order, Payment
 from backend.app.db.session import get_db
 from backend.app.incidents.sync import sync_detected_incidents
 from backend.app.ingestion.service import ingest_event
@@ -23,6 +24,7 @@ from backend.app.investigator.agent import InvestigatorAgent
 from backend.app.investigator.groq_client import GroqInvestigatorClient
 from backend.app.investigator.tools import IncidentEvidenceBundle
 from backend.app.policies.policy_config import PolicyConfig
+from backend.app.recovery.explain import explain_action_plain_text
 from backend.app.recovery.executor import (
     execute_recovery_for_order,
     execute_recovery_with_decision,
@@ -526,18 +528,48 @@ def get_order_timeline(order_id: str, db: Session = Depends(get_db)) -> dict[str
         raise HTTPException(status_code=404, detail="Order not found")
 
     payments = db.scalars(select(Payment).where(Payment.order_id == order_id)).all()
-    actions = db.scalars(select(Action).where(Action.order_id == order_id)).all()
+    actions = db.scalars(select(Action).where(Action.order_id == order_id).order_by(Action.step.asc())).all()
     payment_ids = [p.id for p in payments]
     action_ids = [a.id for a in actions]
+    incident_ids = list({a.incident_id for a in actions if a.incident_id})
+
+    incidents = (
+        db.scalars(select(Incident).where(Incident.id.in_(incident_ids)).order_by(Incident.started_at.asc())).all()
+        if incident_ids
+        else []
+    )
+    inc_by_id = {i.id: i for i in incidents}
+
+    pending_jobs = db.scalars(
+        select(Job).where(Job.job_type == "schedule_recovery", Job.status == "pending")
+    ).all()
+    pending_jobs_by_step = {
+        int(j.payload_json.get("step", 1)): j
+        for j in pending_jobs
+        if j.payload_json.get("order_id") == order_id
+    }
+
     audits = db.scalars(
         select(AuditLog)
         .where(
             ((AuditLog.object_type == "order") & (AuditLog.object_id == order_id))
             | ((AuditLog.object_type == "payment") & (AuditLog.object_id.in_(payment_ids)))
             | ((AuditLog.object_type == "action") & (AuditLog.object_id.in_(action_ids)))
+            | ((AuditLog.object_type == "incident") & (AuditLog.object_id.in_(incident_ids)))
         )
         .order_by(AuditLog.time.asc())
     ).all()
+
+    events = db.scalars(select(Event).order_by(Event.received_at.asc())).all()
+    story = build_order_story(
+        order=order,
+        payments=payments,
+        actions=actions,
+        incidents=incidents,
+        audits=audits,
+        pending_jobs_by_step=pending_jobs_by_step,
+        events=events,
+    )
 
     return {
         "order": {
@@ -561,16 +593,33 @@ def get_order_timeline(order_id: str, db: Session = Depends(get_db)) -> dict[str
             }
             for p in payments
         ],
+        "incidents": [
+            {
+                "id": i.id,
+                "segment": i.segment_json,
+                "status": i.status,
+                "started_at": i.started_at.isoformat(),
+                "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,
+            }
+            for i in incidents
+        ],
         "actions": [
             {
                 "id": a.id,
+                "incident_id": a.incident_id,
                 "step": a.step,
                 "status": a.status,
                 "link_id": a.link_id,
                 "decision_reason": a.decision_reason,
+                "plain_why": explain_action_plain_text(
+                    a,
+                    inc_by_id.get(a.incident_id) if a.incident_id else None,
+                    pending_jobs_by_step.get(a.step),
+                ),
             }
             for a in actions
         ],
+        "story": story,
         "audit_log": [
             {
                 "id": log.id,
@@ -589,6 +638,22 @@ def get_order_timeline(order_id: str, db: Session = Depends(get_db)) -> dict[str
 @router.get("/api/recovery-actions", dependencies=[Depends(_require_admin)])
 def list_recovery_actions(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     actions = db.scalars(select(Action).order_by(Action.created_at.desc())).all()
+    incident_ids = list({a.incident_id for a in actions if a.incident_id})
+    incidents = (
+        db.scalars(select(Incident).where(Incident.id.in_(incident_ids))).all()
+        if incident_ids
+        else []
+    )
+    inc_by_id = {i.id: i for i in incidents}
+
+    pending_jobs = db.scalars(
+        select(Job).where(Job.job_type == "schedule_recovery", Job.status == "pending")
+    ).all()
+    job_by_key = {
+        (j.payload_json.get("order_id"), int(j.payload_json.get("step", 1))): j
+        for j in pending_jobs
+    }
+
     return [
         {
             "id": a.id,
@@ -599,6 +664,16 @@ def list_recovery_actions(db: Session = Depends(get_db)) -> list[dict[str, Any]]
             "status": a.status,
             "link_id": a.link_id,
             "decision_reason": a.decision_reason,
+            "plain_why": explain_action_plain_text(
+                a,
+                inc_by_id.get(a.incident_id) if a.incident_id else None,
+                job_by_key.get((a.order_id, a.step)),
+            ),
+            "next_check_at": (
+                job_by_key[(a.order_id, a.step)].run_after.isoformat()
+                if (a.order_id, a.step) in job_by_key
+                else None
+            ),
             "created_at": a.created_at.isoformat(),
         }
         for a in actions
