@@ -1,0 +1,414 @@
+{
+  "held_out_seeds": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130
+  ],
+  "frozen_versions": {
+    "sim_config": "sim_config_v1",
+    "detector": "det_v1.0.0",
+    "policy": "v1.0.0"
+  },
+  "detector": {
+    "precision": {
+      "n": 30,
+      "mean": 0.9821428571428572,
+      "ci95_low": 0.9655303013041473,
+      "ci95_high": 0.9987554129815671
+    },
+    "recall_all": {
+      "n": 30,
+      "mean": 0.8333333333333334,
+      "ci95_low": 0.8062051432477784,
+      "ci95_high": 0.8604615234188884
+    },
+    "recall_detectable": {
+      "n": 30,
+      "mean": 0.85,
+      "ci95_low": 0.8054238350375604,
+      "ci95_high": 0.8945761649624395
+    },
+    "mean_detection_delay_minutes": {
+      "n": 30,
+      "mean": 12.466666666666667,
+      "ci95_low": 10.966426246598049,
+      "ci95_high": 13.966907086735285
+    },
+    "false_positives_total": 4
+  },
+  "policies": {
+    "A": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 263.0393086465469,
+        "ci95_low": 260.03285193729624,
+        "ci95_high": 266.0457653557975
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.10043174956013716,
+        "ci95_low": 0.09908551091242583,
+        "ci95_high": 0.10177798820784849
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    },
+    "B": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 828.6282735355255,
+        "ci95_low": 821.5018507036747,
+        "ci95_high": 835.7546963673764
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.3167949983066859,
+        "ci95_low": 0.3145754305787043,
+        "ci95_high": 0.3190145660346675
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 5.4416012911333125,
+        "ci95_low": 5.396511599826257,
+        "ci95_high": 5.486690982440368
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 10946.4,
+        "ci95_low": 10887.79560442989,
+        "ci95_high": 11005.00439557011
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 894.5,
+        "ci95_low": 868.84440435215,
+        "ci95_high": 920.15559564785
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    },
+    "C": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 844.4923287856752,
+        "ci95_low": 837.8141880480166,
+        "ci95_high": 851.1704695233338
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.32272270501511774,
+        "ci95_low": 0.32042644992322,
+        "ci95_high": 0.3250189601070155
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 4.735625994331502,
+        "ci95_low": 4.697063660692008,
+        "ci95_high": 4.774188327970997
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 9704.7,
+        "ci95_low": 9648.611512107074,
+        "ci95_high": 9760.788487892927
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 902.9666666666667,
+        "ci95_low": 874.9796053879409,
+        "ci95_high": 930.9537279453925
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    },
+    "D": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 859.5876351254003,
+        "ci95_low": 852.8297570711238,
+        "ci95_high": 866.3455131796768
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.32832639866908736,
+        "ci95_low": 0.3258625210433024,
+        "ci95_high": 0.33079027629487234
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 4.595787281114233,
+        "ci95_low": 4.556769964133363,
+        "ci95_high": 4.634804598095102
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 9581.533333333333,
+        "ci95_low": 9520.096320632569,
+        "ci95_high": 9642.970346034097
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 28.533333333333335,
+        "ci95_low": 23.696840357373027,
+        "ci95_high": 33.36982630929364
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    },
+    "D_no_downtime": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 859.1604142139156,
+        "ci95_low": 852.4013906970664,
+        "ci95_high": 865.9194377307648
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.3281586780555372,
+        "ci95_low": 0.32570948657674903,
+        "ci95_high": 0.3306078695343254
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 4.5986522437890125,
+        "ci95_low": 4.559868832049653,
+        "ci95_high": 4.637435655528372
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 9582.666666666666,
+        "ci95_low": 9521.167831590636,
+        "ci95_high": 9644.165501742697
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 44.166666666666664,
+        "ci95_low": 39.988132761829974,
+        "ci95_high": 48.345200571503355
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    },
+    "D_no_alt": {
+      "recovered_inr_per_eligible": {
+        "n": 30,
+        "mean": 887.1018860621156,
+        "ci95_low": 880.1614863953516,
+        "ci95_high": 894.0422857288795
+      },
+      "recovery_rate": {
+        "n": 30,
+        "mean": 0.3390624571607384,
+        "ci95_low": 0.3366899569957865,
+        "ci95_high": 0.3414349573256903
+      },
+      "messages_per_recovered_order": {
+        "n": 30,
+        "mean": 4.413436741928818,
+        "ci95_low": 4.378053639978271,
+        "ci95_high": 4.448819843879365
+      },
+      "messages_sent": {
+        "n": 30,
+        "mean": 9502.833333333334,
+        "ci95_low": 9440.770810906657,
+        "ci95_high": 9564.89585576001
+      },
+      "wasted_nudges": {
+        "n": 30,
+        "mean": 28.533333333333335,
+        "ci95_low": 23.696840357373027,
+        "ci95_high": 33.36982630929364
+      },
+      "unsafe_actions_total": 0,
+      "duplicate_actions_total": 0
+    }
+  },
+  "primary_comparison": {
+    "D_minus_C_inr_per_eligible": {
+      "n": 30,
+      "mean": 15.095306339724964,
+      "ci95_low": 12.033190551845474,
+      "ci95_high": 18.157422127604452
+    },
+    "D_minus_C_recovery_rate": {
+      "n": 30,
+      "mean": 0.005603693653969614,
+      "ci95_low": 0.004530951495429223,
+      "ci95_high": 0.006676435812510004
+    },
+    "D_no_downtime_minus_C_inr_per_eligible": {
+      "n": 30,
+      "mean": 14.66808542824028,
+      "ci95_low": 11.592652859149696,
+      "ci95_high": 17.743517997330862
+    },
+    "D_no_alt_minus_C_inr_per_eligible": {
+      "n": 30,
+      "mean": 42.60955727644023,
+      "ci95_low": 39.58117212983158,
+      "ci95_high": 45.63794242304888
+    },
+    "wasted_nudges_avoided_C_minus_D": {
+      "n": 30,
+      "mean": 874.4333333333333,
+      "ci95_low": 847.1350375382107,
+      "ci95_high": 901.7316291284559
+    }
+  },
+  "parameter_sensitivity_sweeps": [
+    {
+      "scenario": "low_alt_accept_0.10",
+      "overrides": {
+        "alternative_acceptance": 0.1
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": -23.93106171806203,
+        "ci95_low": -28.732968538347514,
+        "ci95_high": -19.129154897776544
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 853.6,
+        "ci95_low": 801.2984732918818,
+        "ci95_high": 905.9015267081182
+      }
+    },
+    {
+      "scenario": "high_alt_accept_0.80",
+      "overrides": {
+        "alternative_acceptance": 0.8
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": 43.27337409345414,
+        "ci95_low": 38.37128533226417,
+        "ci95_high": 48.1754628546441
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 853.6,
+        "ci95_low": 801.2984732918818,
+        "ci95_high": 905.9015267081182
+      }
+    },
+    {
+      "scenario": "fast_decay_1h",
+      "overrides": {
+        "willingness_half_life_hours": 1.0
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": 16.012502373656957,
+        "ci95_low": 8.940145689333827,
+        "ci95_high": 23.08485905798009
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 862.4,
+        "ci95_low": 809.1233205238915,
+        "ci95_high": 915.6766794761085
+      }
+    },
+    {
+      "scenario": "slow_decay_24h",
+      "overrides": {
+        "willingness_half_life_hours": 24.0
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": 10.046095526286717,
+        "ci95_low": 5.001586033259665,
+        "ci95_high": 15.090605019313768
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 847.2,
+        "ci95_low": 793.9420715385963,
+        "ci95_high": 900.4579284614038
+      }
+    },
+    {
+      "scenario": "severe_degradation_0.05",
+      "overrides": {
+        "degraded_route_success": 0.05
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": 36.06484192497246,
+        "ci95_low": 29.43007040451802,
+        "ci95_high": 42.699613445426905
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 853.6,
+        "ci95_low": 801.2984732918818,
+        "ci95_high": 905.9015267081182
+      }
+    },
+    {
+      "scenario": "mild_degradation_0.60",
+      "overrides": {
+        "degraded_route_success": 0.6
+      },
+      "D_minus_C_inr_per_eligible": {
+        "n": 5,
+        "mean": -22.26847773796269,
+        "ci95_low": -25.31740194400629,
+        "ci95_high": -19.219553531919093
+      },
+      "wasted_nudges_avoided": {
+        "n": 5,
+        "mean": 853.6,
+        "ci95_low": 801.2984732918818,
+        "ci95_high": 905.9015267081182
+      }
+    }
+  ]
+}
