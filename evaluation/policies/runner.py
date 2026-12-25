@@ -121,9 +121,9 @@ def run_policy_on_dataset(
             ]
 
         idx = 0
-        # Guard against infinite defer loops (cap evaluations per order)
+        # Guard against infinite defer loops while allowing up to 48h of 30-min holds
         eval_guard = 0
-        while idx < len(candidate_times) and eval_guard < 8:
+        while idx < len(candidate_times) and eval_guard < 120:
             eval_guard += 1
             now_t = candidate_times[idx]
             idx += 1

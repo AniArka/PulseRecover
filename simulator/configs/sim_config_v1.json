@@ -15,7 +15,7 @@
     {"method": "upi", "vpa_handle": "ibl", "traffic_weight": 0.14, "baseline_failure_rate": 0.08},
     {"method": "upi", "vpa_handle": null, "traffic_weight": 0.08, "baseline_failure_rate": 0.10}
   ],
-  "attempts_per_hour": 500,
+  "attempts_per_hour": 600,
   "outcome_model": {
     "initial_willingness": 0.45,
     "willingness_half_life_hours": 6.0,

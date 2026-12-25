@@ -107,6 +107,7 @@ def detect_incidents(
     base_fail_count: dict[tuple[str, str | None, str | None], int] = {s: 0 for s in segment_list}
 
     open_incidents: dict[tuple[str, str | None, str | None], DetectedIncident] = {}
+    anomaly_streak: dict[tuple[str, str | None, str | None], int] = {s: 0 for s in segment_list}
     normal_streak: dict[tuple[str, str | None, str | None], int] = {s: 0 for s in segment_list}
     all_incidents: list[DetectedIncident] = []
     inc_seq = 0
@@ -216,14 +217,23 @@ def detect_incidents(
             has_anomaly = seg in anomaly_segs
             st = stats_by_seg[seg]
 
-            if has_downtime or has_anomaly:
+            if has_anomaly:
+                anomaly_streak[seg] += 1
+            else:
+                anomaly_streak[seg] = 0
+
+            anomaly_confirmed = has_anomaly and (
+                anomaly_streak[seg] >= cfg.consecutive_anomaly_ticks_to_open
+            )
+
+            if has_downtime or anomaly_confirmed:
                 normal_streak[seg] = 0
                 if seg not in open_incidents:
                     inc_seq += 1
                     signals = []
                     if has_downtime:
                         signals.append("provider_downtime")
-                    if has_anomaly:
+                    if anomaly_confirmed:
                         signals.append("merchant_anomaly")
 
                     # Summarize dominant observable error reason/source in window

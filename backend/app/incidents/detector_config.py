@@ -13,7 +13,8 @@ class DetectorConfig:
     min_window_observations: int = 20
     min_baseline_observations: int = 100
     baseline_lookback_hours: int = 24
-    p_value_threshold: float = 0.001
+    p_value_threshold: float = 0.0005
     min_effect_pp: float = 0.15  # 15 percentage points above baseline
+    consecutive_anomaly_ticks_to_open: int = 2
     resolve_normal_windows: int = 3
-    fdr_alpha: float = 0.005  # Benjamini-Hochberg FDR control level
+    fdr_alpha: float = 0.002  # Benjamini-Hochberg FDR control level

@@ -17,39 +17,41 @@ def build_default_incidents(seed: int, sim_start: datetime, duration_days: int) 
     rng = paired_rng(seed, "incident_schedule")
     total_hours = duration_days * 24
 
-    def _offset_hours(lo: int, hi: int) -> datetime:
-        return sim_start + timedelta(hours=rng.randint(lo, min(hi, total_hours - 8)))
+    def _daytime_offset(day_idx: int, min_ist_hour: int = 10, max_ist_hour: int = 16) -> datetime:
+        # IST = UTC + 5h30m, so 10:00-16:00 IST is 04:30-10:30 UTC
+        utc_hour = rng.randint(min_ist_hour, max_ist_hour) - 5
+        return sim_start + timedelta(days=day_idx, hours=utc_hour, minutes=30)
 
     incidents = [
-        # 1. Bank/VPA degradation WITH provider downtime signal
+        # 1. Bank/VPA degradation WITH provider downtime signal (daytime IST)
         InjectedIncident(
             incident_id=f"inc_sim_{seed}_01",
             segment={"method": "upi", "vpa_handle": "oksbi"},
             true_cause="bank_degradation",
-            start_time=(t1 := _offset_hours(6, 20)),
-            end_time=t1 + timedelta(minutes=rng.choice([120, 150, 180])),
+            start_time=(t1 := _daytime_offset(0, 10, 15)),
+            end_time=t1 + timedelta(minutes=rng.choice([180, 240])),
             degraded_failure_rate=0.65,
             provider_downtime_emitted=True,
             provider_downtime_delay_minutes=2,
         ),
-        # 2. UPI flow degradation WITHOUT provider downtime signal (merchant anomaly only)
+        # 2. UPI flow degradation WITHOUT provider downtime signal (daytime IST)
         InjectedIncident(
             incident_id=f"inc_sim_{seed}_02",
             segment={"method": "upi", "vpa_handle": "ybl"},
             true_cause="upi_flow_degradation",
-            start_time=(t2 := _offset_hours(26, 44)),
-            end_time=t2 + timedelta(minutes=rng.choice([120, 180, 240])),
-            degraded_failure_rate=0.58,
+            start_time=(t2 := _daytime_offset(1, 11, 15)),
+            end_time=t2 + timedelta(minutes=rng.choice([180, 240])),
+            degraded_failure_rate=0.60,
             provider_downtime_emitted=False,
         ),
-        # 3. Bank degradation with misleading error codes
+        # 3. Bank degradation with misleading error codes (daytime IST)
         InjectedIncident(
             incident_id=f"inc_sim_{seed}_03",
             segment={"method": "upi", "vpa_handle": "ptaxis"},
             true_cause="bank_degradation",
-            start_time=(t3 := _offset_hours(50, 68)),
-            end_time=t3 + timedelta(minutes=rng.choice([90, 120, 150])),
-            degraded_failure_rate=0.55,
+            start_time=(t3 := _daytime_offset(2, 10, 15)),
+            end_time=t3 + timedelta(minutes=rng.choice([150, 180])),
+            degraded_failure_rate=0.58,
             provider_downtime_emitted=rng.choice([True, False]),
             provider_downtime_delay_minutes=5,
             misleading_error_code=True,
@@ -59,7 +61,7 @@ def build_default_incidents(seed: int, sim_start: datetime, duration_days: int) 
             incident_id=f"inc_sim_{seed}_04",
             segment={"method": "upi", "vpa_handle": None},
             true_cause="merchant_integration_error",
-            start_time=(t4 := _offset_hours(72, 88)),
+            start_time=(t4 := _daytime_offset(3, 12, 16)),
             end_time=t4 + timedelta(minutes=60),
             degraded_failure_rate=0.45,
             provider_downtime_emitted=False,
@@ -69,9 +71,9 @@ def build_default_incidents(seed: int, sim_start: datetime, duration_days: int) 
             incident_id=f"inc_sim_{seed}_05",
             segment={"method": "upi", "vpa_handle": "ibl"},
             true_cause="customer_side_spike",
-            start_time=(t5 := _offset_hours(92, 108)),
+            start_time=(t5 := _daytime_offset(4, 11, 15)),
             end_time=t5 + timedelta(minutes=90),
-            degraded_failure_rate=0.38,
+            degraded_failure_rate=0.40,
             provider_downtime_emitted=False,
         ),
     ]
