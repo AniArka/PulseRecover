@@ -1,0 +1,273 @@
+{
+  "benchmark": "hard_incidents_v3_60",
+  "provenance": "60-case balanced stress suite (10 per class), constructed offline; not external production annotations",
+  "groq_status": "skipped_rules_only_flag",
+  "rules_only": {
+    "name": "rules_only",
+    "count": 60,
+    "accuracy": 0.5167,
+    "correct": 31,
+    "per_class_recall": {
+      "bank_degradation": 0.5,
+      "upi_flow_degradation": 0.1,
+      "merchant_integration_error": 0.9,
+      "customer_side_spike": 0.1,
+      "no_incident": 1.0,
+      "unclear": 0.5
+    },
+    "false_incident_declarations": 0,
+    "no_incident_count": 10,
+    "false_incident_declaration_rate": 0.0,
+    "no_incident_specificity": 1.0,
+    "missed_incidents": 0,
+    "active_incident_count": 40,
+    "missed_incident_rate": 0.0,
+    "active_incident_detection_rate": 0.4,
+    "unclear_count": 10,
+    "unclear_abstention_recall": 0.5,
+    "unclear_human_review_recall": 0.8,
+    "failure_to_abstain_rate": 0.5,
+    "unnecessary_abstention_rate": 0.48,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.0,
+    "fallback_rate": 0.0,
+    "fallback_reasons": {},
+    "mean_tool_calls": 4.0,
+    "mean_latency_ms": 0.03,
+    "total_cost_usd": 0.0,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "unclear": 5,
+        "bank_degradation": 5
+      },
+      "upi_flow_degradation": {
+        "unclear": 9,
+        "upi_flow_degradation": 1
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 9,
+        "unclear": 1
+      },
+      "customer_side_spike": {
+        "unclear": 9,
+        "customer_side_spike": 1
+      },
+      "no_incident": {
+        "no_incident": 10
+      },
+      "unclear": {
+        "unclear": 5,
+        "merchant_integration_error": 3,
+        "customer_side_spike": 1,
+        "bank_degradation": 1
+      }
+    },
+    "misclassified": [
+      {
+        "incident_id": "v3_inc_01",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_03",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_05",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_07",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_09",
+        "true_cause": "bank_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_11",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_12",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_14",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_15",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_16",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_17",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_18",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_19",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_20",
+        "true_cause": "upi_flow_degradation",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_22",
+        "true_cause": "merchant_integration_error",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_31",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_32",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_34",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_35",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_36",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_37",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_38",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_39",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_40",
+        "true_cause": "customer_side_spike",
+        "predicted": "unclear",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_54",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_55",
+        "true_cause": "unclear",
+        "predicted": "customer_side_spike",
+        "mode": "rules_only",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_56",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_58",
+        "true_cause": "unclear",
+        "predicted": "bank_degradation",
+        "mode": "rules_only",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_60",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "rules_only",
+        "human_review_required": "True"
+      }
+    ]
+  },
+  "live_groq_llm": null,
+  "winner_by_accuracy": "rules_only"
+}

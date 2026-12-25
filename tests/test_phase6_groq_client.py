@@ -132,3 +132,31 @@ def test_pre_llm_gate_blocks_llm_on_low_sample_or_low_effect() -> None:
     assert rec.output.cause == CauseLabel.NO_INCIDENT
     assert rec.classifier_mode == "rules_only"
     assert rec.estimated_cost_usd == 0.0
+
+
+def test_v3_investigator_suite_balanced_and_operational_metrics() -> None:
+    from collections import Counter
+
+    from evaluation.hard_incidents_v3 import build_hard_incident_cases_v3
+    from evaluation.run_groq_benchmark import _eval_agent
+
+    cases = build_hard_incident_cases_v3()
+    assert len(cases) == 60
+    counts = Counter(true_cause for _, true_cause in cases)
+    assert all(counts[c.value] == 10 for c in CauseLabel)
+
+    res = _eval_agent("rules_only", InvestigatorAgent(llm_client=None), cases)
+    assert res["count"] == 60
+    assert res["no_incident_count"] == 10
+    assert res["active_incident_count"] == 40
+    assert res["unclear_count"] == 10
+    for key in (
+        "false_incident_declaration_rate",
+        "missed_incident_rate",
+        "unclear_abstention_recall",
+        "unclear_human_review_recall",
+        "failure_to_abstain_rate",
+        "unnecessary_abstention_rate",
+        "per_class_recall",
+    ):
+        assert key in res
