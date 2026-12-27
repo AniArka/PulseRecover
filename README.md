@@ -23,7 +23,9 @@
      - **False-incident declarations (`no_incident` → active cause):** `0 / 3` (`0.0%`) for both (via deterministic pre-gate).
      - **Missed incidents (active → `no_incident`):** `0 / 12` (`0.0%`) for both.
      - **`unclear` abstention vs. failure-to-abstain:** `rules_only` `2 / 3` recall (`33.3%` fail-to-abstain; `7 / 15 = 46.7%` unnecessary abstentions) vs. Groq **`0 / 3` recall (`100.0%` failure-to-abstain; `0 / 15` unnecessary abstentions)**.
-   - **60-Case Stress Suite (`hard_incidents_v3_60`, 10 cases per class):** `rules_only` baseline completed in [groq_vs_rules_v3.json](file:///d:/Razorpay/evaluation/reports/groq_vs_rules_v3.json) (`31 / 60 = 51.7%` accuracy, `0 / 10` false-incident declarations, `0 / 40` missed incidents, `5 / 10 = 50.0%` `unclear` label recall / `8 / 10 = 80.0%` human-review escalation on `unclear`, `24 / 50 = 48.0%` unnecessary abstentions). Live Groq on `v3` hit the free-tier daily quota (`100 / 100` RPD on `openai/gpt-oss-120b`), so `live_groq_llm` in `groq_vs_rules_v3.json` is recorded as `null` pending quota reset rather than simulated.
+   - **60-Case Stress Suite (`hard_incidents_v3_60`, 10 cases per class, pre-LLM gate enabled):** Completed in [groq_vs_rules_v3.json](file:///d:/Razorpay/evaluation/reports/groq_vs_rules_v3.json):
+     - **`rules_only`:** **`31 / 60` (`51.7%`)** overall accuracy (`0.03 ms`, `$0.00`), **`0 / 10` (`0.0%`)** false-incident declarations, **`0 / 40` (`0.0%`)** missed incidents, **`5 / 10` (`50.0%`)** `unclear` abstention recall (`80.0%` `human_review_required`, `50.0%` failure-to-abstain, `24 / 50 = 48.0%` unnecessary abstentions).
+     - **Gated `groq:openai/gpt-oss-120b`:** **`51 / 60` (`85.0%`)** overall accuracy (`5,983 ms` mean latency, `$0.0223` total cost, `1.67%` fallback from 1 HTTP error on `v3_inc_57`, `100%` evidence validity): **`40 / 40` (`100%`)** across the 4 incident causes, **`0 / 10` (`0.0%`)** false-incident declarations (`10 / 10` caught by the pre-LLM gate), **`0 / 40` (`0.0%`)** missed incidents, **`0 / 50` (`0.0%`)** unnecessary abstentions, and **`1 / 10` (`10.0%`)** `unclear` abstention recall (`90.0%` failure-to-abstain; `30.0%` `human_review_required`, with the lone `unclear` prediction coming from `rules_fallback` on `v3_inc_57`).
 
 3. **Payment State, Worker Automation & Safety (`44 passed`):**
    - Deterministic policy engine evaluates rules `1..19` in unique priority order matching execution order.
@@ -37,7 +39,7 @@
 - Recovery results come from a simulator with assumed customer behaviour. They are not real merchant outcomes.
 - Customer messages are simulated.
 - Live webhook delivery from Razorpay has not yet been verified.
-- The investigator comparison uses synthetic suites constructed offline (not external production annotations): on the 18-case `v2` suite Groq scored 14/18 vs rules 10/18 (0/3 on `unclear` abstention, 100% failure-to-abstain), which shows the pre-LLM statistical gate prevents false alarms rather than proving general LLM diagnostic superiority; on the 60-case `v3` suite only the `rules_only` baseline has completed (`31/60`) because Groq's `100/day` RPD tier limit was reached.
+- The investigator comparison uses synthetic suites constructed offline (not external production annotations): on the 60-case `v3` suite, gated Groq (`openai/gpt-oss-120b`) scored `51/60` (`85.0%`) vs `rules_only` `31/60` (`51.7%`), driven by `40/40` on structured/text causes and `10/10` on pre-gated `no_incident` cases, while still failing to abstain on `unclear` cases (`1/10` `unclear` recall, `90.0%` failure-to-abstain, with the only `unclear` output coming from `rules_fallback`). This shows the pre-LLM statistical gate prevents false alarms and Groq extracts text causes well, not that the LLM knows when to abstain safely without deterministic guardrails.
 - The scope is one merchant and UPI one-time payments.
 - Incidents found by the app's own detector may not close without later traffic.
 - An order held for over 6 hours goes to merchant review, even if the incident ends later.
@@ -73,7 +75,7 @@ docker compose up --build
 ```powershell
 .\.venv\Scripts\python.exe -m evaluation.run_phase4_dev
 .\.venv\Scripts\python.exe -m evaluation.run_phase5_heldout
-.\.venv\Scripts\python.exe -m evaluation.run_groq_benchmark v2
+.\.venv\Scripts\python.exe -m evaluation.run_groq_benchmark v3
 ```
 
 ## Documentation

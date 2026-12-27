@@ -1,7 +1,7 @@
 {
   "benchmark": "hard_incidents_v3_60",
   "provenance": "60-case balanced stress suite (10 per class), constructed offline; not external production annotations",
-  "groq_status": "skipped_rules_only_flag",
+  "groq_status": "completed",
   "rules_only": {
     "name": "rules_only",
     "count": 60,
@@ -268,6 +268,129 @@
       }
     ]
   },
-  "live_groq_llm": null,
-  "winner_by_accuracy": "rules_only"
+  "live_groq_llm": {
+    "name": "groq:openai/gpt-oss-120b",
+    "count": 60,
+    "accuracy": 0.85,
+    "correct": 51,
+    "per_class_recall": {
+      "bank_degradation": 1.0,
+      "upi_flow_degradation": 1.0,
+      "merchant_integration_error": 1.0,
+      "customer_side_spike": 1.0,
+      "no_incident": 1.0,
+      "unclear": 0.1
+    },
+    "false_incident_declarations": 0,
+    "no_incident_count": 10,
+    "false_incident_declaration_rate": 0.0,
+    "no_incident_specificity": 1.0,
+    "missed_incidents": 0,
+    "active_incident_count": 40,
+    "missed_incident_rate": 0.0,
+    "active_incident_detection_rate": 1.0,
+    "unclear_count": 10,
+    "unclear_abstention_recall": 0.1,
+    "unclear_human_review_recall": 0.3,
+    "failure_to_abstain_rate": 0.9,
+    "unnecessary_abstention_rate": 0.0,
+    "evidence_validity_rate": 1.0,
+    "unsupported_claim_caught_rate": 0.0,
+    "fallback_rate": 0.0167,
+    "fallback_reasons": {
+      "llm_error_or_invalid_output:HTTPStatusError": 1
+    },
+    "mean_tool_calls": 4.48,
+    "mean_latency_ms": 5982.87,
+    "total_cost_usd": 0.022335,
+    "confusion_matrix": {
+      "bank_degradation": {
+        "bank_degradation": 10
+      },
+      "upi_flow_degradation": {
+        "upi_flow_degradation": 10
+      },
+      "merchant_integration_error": {
+        "merchant_integration_error": 10
+      },
+      "customer_side_spike": {
+        "customer_side_spike": 10
+      },
+      "no_incident": {
+        "no_incident": 10
+      },
+      "unclear": {
+        "merchant_integration_error": 3,
+        "upi_flow_degradation": 4,
+        "bank_degradation": 2,
+        "unclear": 1
+      }
+    },
+    "misclassified": [
+      {
+        "incident_id": "v3_inc_51",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_52",
+        "true_cause": "unclear",
+        "predicted": "upi_flow_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_53",
+        "true_cause": "unclear",
+        "predicted": "bank_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_54",
+        "true_cause": "unclear",
+        "predicted": "bank_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_55",
+        "true_cause": "unclear",
+        "predicted": "upi_flow_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_56",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "llm",
+        "human_review_required": "True"
+      },
+      {
+        "incident_id": "v3_inc_58",
+        "true_cause": "unclear",
+        "predicted": "upi_flow_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_59",
+        "true_cause": "unclear",
+        "predicted": "upi_flow_degradation",
+        "mode": "llm",
+        "human_review_required": "False"
+      },
+      {
+        "incident_id": "v3_inc_60",
+        "true_cause": "unclear",
+        "predicted": "merchant_integration_error",
+        "mode": "llm",
+        "human_review_required": "True"
+      }
+    ]
+  },
+  "winner_by_accuracy": "groq:openai/gpt-oss-120b"
 }
