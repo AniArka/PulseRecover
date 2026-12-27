@@ -654,6 +654,24 @@ def list_recovery_actions(db: Session = Depends(get_db)) -> list[dict[str, Any]]
         for j in pending_jobs
     }
 
+    action_ids = [a.id for a in actions]
+    send_audits = (
+        db.scalars(
+            select(AuditLog).where(
+                AuditLog.object_type == "action",
+                AuditLog.object_id.in_(action_ids),
+                AuditLog.decision == "executed_recovery_send",
+            )
+        ).all()
+        if action_ids
+        else []
+    )
+    url_by_action = {
+        log.object_id: (log.details_json or {}).get("short_url")
+        for log in send_audits
+        if (log.details_json or {}).get("short_url")
+    }
+
     return [
         {
             "id": a.id,
@@ -663,6 +681,7 @@ def list_recovery_actions(db: Session = Depends(get_db)) -> list[dict[str, Any]]
             "idempotency_key": a.idempotency_key,
             "status": a.status,
             "link_id": a.link_id,
+            "link_url": url_by_action.get(a.id),
             "decision_reason": a.decision_reason,
             "plain_why": explain_action_plain_text(
                 a,

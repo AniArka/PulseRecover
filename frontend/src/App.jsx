@@ -508,7 +508,19 @@ export default function App() {
                       <div className="card-label">Rule: <code>{a.decision_reason}</code></div>
                     </details>
                   </td>
-                  <td>{a.link_id || "—"}</td>
+                  <td>
+                    {a.link_id ? (
+                      a.link_url ? (
+                        <a href={a.link_url} target="_blank" rel="noreferrer" style={{ color: "#60a5fa" }}>
+                          {a.link_id}
+                        </a>
+                      ) : (
+                        a.link_id
+                      )
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td>
                     {a.status === "pending_approval" ? (
                       <>
