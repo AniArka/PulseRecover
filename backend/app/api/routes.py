@@ -672,10 +672,21 @@ def list_recovery_actions(db: Session = Depends(get_db)) -> list[dict[str, Any]]
         if (log.details_json or {}).get("short_url")
     }
 
+    order_ids = list({a.order_id for a in actions})
+    orders = (
+        db.scalars(select(Order).where(Order.id.in_(order_ids))).all()
+        if order_ids
+        else []
+    )
+    order_by_id = {o.id: o for o in orders}
+
     return [
         {
             "id": a.id,
             "order_id": a.order_id,
+            "order_status": order_by_id[a.order_id].status if a.order_id in order_by_id else None,
+            "order_recovery_status": order_by_id[a.order_id].recovery_status if a.order_id in order_by_id else None,
+            "order_amount": order_by_id[a.order_id].amount if a.order_id in order_by_id else None,
             "incident_id": a.incident_id,
             "step": a.step,
             "idempotency_key": a.idempotency_key,

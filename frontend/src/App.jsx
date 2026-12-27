@@ -493,15 +493,26 @@ export default function App() {
                     <button className="link-btn" onClick={() => openOrderStory(a.order_id)}>
                       {a.order_id}
                     </button>
-                    <div className="card-label">step {a.step}</div>
+                    <div className="card-label">
+                      step {a.step}
+                      {a.order_amount ? ` · ₹${(a.order_amount / 100).toFixed(2)}` : ""}
+                    </div>
                   </td>
                   <td>
                     <span className={`badge ${a.status === "pending_approval" ? "pending" : a.status === "sent" ? "fact" : a.status === "held" ? "stat" : "danger"}`}>
                       {a.status}
                     </span>
+                    {a.order_status === "paid" && (
+                      <div style={{ marginTop: 4 }}>
+                        <span className="badge fact">order paid</span>
+                      </div>
+                    )}
                   </td>
                   <td>
-                    <div>{a.plain_why || a.decision_reason}</div>
+                    <div>
+                      {a.plain_why || a.decision_reason}
+                      {a.order_status === "paid" ? " Order is now paid." : ""}
+                    </div>
                     <details className="raw-json">
                       <summary>Details</summary>
                       <div className="card-label">Action: <code>{a.id}</code></div>

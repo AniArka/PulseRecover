@@ -3,7 +3,7 @@
 **Incident-aware recovery for failed UPI one-time payments**  
 *Razorpay AI Buildathon — Track 03: AI Revenue Recovery*
 
-> **Demo & Verification Disclosure:** Uses Razorpay Test Mode for Standard Payment Link and Downtime API verification, synthetic traffic/incident simulation for reproducible policy comparisons, and simulated customer notification delivery. No live customer money moves and no production messages are sent. Live Razorpay webhook delivery through a public HTTPS tunnel is awaiting webhook secret/tunnel registration; signed webhook ingestion, background worker execution, hold/quiet-hours re-queuing, step-2 follow-ups, incident auto-resolution, plain-English explanations, One-Order Story View, and link-to-order reconciliation are verified via automated tests (`44 passed`).
+> **Demo & Verification Disclosure:** Uses Razorpay Test Mode for Standard Payment Link, Downtime API, and signed HTTPS webhook delivery verification (`payment.failed`, `payment.captured`, `payment_link.paid` verified end-to-end through an HTTPS tunnel, mapping a paid recovery link back to close the original order), synthetic traffic/incident simulation for reproducible policy comparisons, and simulated customer notification delivery. No live customer money moves and no production messages are sent. Signed webhook ingestion, background worker execution, hold/quiet-hours re-queuing, step-2 follow-ups, incident auto-resolution, plain-English explanations, One-Order Story View, and link-to-order reconciliation are verified via automated tests (`44 passed`).
 
 ## What We Measured (Including What Broke)
 
@@ -38,7 +38,7 @@
 
 - Recovery results come from a simulator with assumed customer behaviour. They are not real merchant outcomes.
 - Customer messages are simulated.
-- Live webhook delivery from Razorpay has not yet been verified.
+- Live webhook delivery was verified in Razorpay **Test Mode** over an HTTPS tunnel (`payment.failed` → quiet-hours hold, and `payment.captured` + `payment_link.paid` → original order closed as `paid`); production Live Mode money movement has not been exercised.
 - The investigator comparison uses synthetic suites constructed offline (not external production annotations): on the 60-case `v3` suite, gated Groq (`openai/gpt-oss-120b`) scored `51/60` (`85.0%`) vs `rules_only` `31/60` (`51.7%`), driven by `40/40` on structured/text causes and `10/10` on pre-gated `no_incident` cases, while still failing to abstain on `unclear` cases (`1/10` `unclear` recall, `90.0%` failure-to-abstain, with the only `unclear` output coming from `rules_fallback`). This shows the pre-LLM statistical gate prevents false alarms and Groq extracts text causes well, not that the LLM knows when to abstain safely without deterministic guardrails.
 - The scope is one merchant and UPI one-time payments.
 - Incidents found by the app's own detector may not close without later traffic.
