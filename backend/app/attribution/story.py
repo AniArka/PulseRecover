@@ -7,7 +7,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from backend.app.db.models import Action, AuditLog, Event, Incident, Job, Order, Payment
-from backend.app.recovery.explain import explain_action_plain_text
+from backend.app.recovery.explain import (
+    _describe_incident_target,
+    explain_action_plain_text,
+)
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -153,6 +156,12 @@ def build_order_story(
                 if au.decision in {"hold_until_resolution", "defer_quiet_hours", "pending_approval"}:
                     au_t = _as_utc(au.time)
                     lbl = "Needs Review" if au.decision == "pending_approval" else "Held"
+                    if au.decision == "hold_until_resolution":
+                        summary = f"Held: {_describe_incident_target(linked_inc)}."
+                    elif au.decision == "defer_quiet_hours":
+                        summary = "Waiting: no messages from 21:00 to 09:00."
+                    else:
+                        summary = au.reason
                     steps.append((
                         au_t,
                         30,
@@ -160,7 +169,7 @@ def build_order_story(
                             "time": au_t.isoformat(),
                             "time_ist": _fmt_ist(au_t, tz_name),
                             "label": lbl,
-                            "summary": au.reason,
+                            "summary": summary,
                             "origin": "simulated",
                             "details": {"action_id": act.id, "decision": au.decision},
                         },

@@ -43,8 +43,8 @@
 
 ## 3. Webhook Signature & Redaction Verification
 
-- Verified in [tests/test_phase1_signature.py](file:///d:/Razorpay/tests/test_phase1_signature.py) (`3 passed`):
+- Verified in [tests/test_phase1_signature.py](../tests/test_phase1_signature.py) (`3 passed`):
   - Raw-body HMAC-SHA256 verification against `X-Razorpay-Signature` using `RAZORPAY_WEBHOOK_SECRET`.
   - Extraction of `X-Razorpay-Event-Id` for idempotent deduplication.
   - Redaction of `email`, `contact`, `phone`, `vpa`, `card`, and `notes` before persistence/logging.
-- Live webhook delivery via tunnel (`ngrok` / `cloudflared` → `POST /webhooks/razorpay`) can be tested at any time using [scripts/webhook_inspector.py](file:///d:/Razorpay/scripts/webhook_inspector.py).
+- Live webhook delivery via tunnel (`ngrok` / `cloudflared` → `POST /webhooks/razorpay`) can be tested at any time using [scripts/webhook_inspector.py](../scripts/webhook_inspector.py).

@@ -523,7 +523,7 @@ export default function App() {
 
   const orderedStorySteps = useMemo(() => {
     const steps = selectedOrderTimeline?.story || [];
-    return [...steps].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    return [...steps].sort((a, b) => new Date(a.time) - new Date(b.time));
   }, [selectedOrderTimeline]);
 
   const activeNavId = tab === "detail" ? "incidents" : tab;
@@ -1084,8 +1084,8 @@ export default function App() {
                                   <li className="tabular">
                                     Observed {stats.failures ?? stats.k_win} failed attempts out of{" "}
                                     {stats.attempts ?? stats.n_win} (
-                                    {(((stats.failure_rate ?? 0) * 100)).toFixed(1)}% vs.{" "}
-                                    {(((stats.baseline_rate ?? 0) * 100)).toFixed(1)}% baseline).
+                                    {(((stats.p_obs ?? 0) * 100)).toFixed(1)}% vs.{" "}
+                                    {(((stats.p_base ?? 0) * 100)).toFixed(1)}% baseline).
                                   </li>
                                 )}
                                 {(out.supporting_evidence_ids || []).map((evId) => (
@@ -1457,7 +1457,7 @@ export default function App() {
 
                       <div className="story-timeline">
                         {orderedStorySteps.map((step, idx) => (
-                          <div className="story-item" key={`${step.label}-${step.timestamp}-${idx}`}>
+                          <div className="story-item" key={`${step.label}-${step.time}-${idx}`}>
                             <div className="story-rail">
                               <StoryIcon label={step.label} />
                               {idx < orderedStorySteps.length - 1 && <div className="story-line" />}
@@ -1485,7 +1485,7 @@ export default function App() {
                                   </span>
                                 </div>
                                 <span className="story-time">
-                                  {formatTimeBoth(step.timestamp)}
+                                  {formatTimeBoth(step.time)}
                                 </span>
                               </div>
                               <div className="story-summary">{step.summary}</div>

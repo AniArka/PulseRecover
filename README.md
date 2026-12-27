@@ -12,7 +12,7 @@
    - **`D_offer_alt` (immediate alternative-offer variant):** Offers a 50%-acceptance alternative immediately during an active incident. Gains **`+₹15.06`** per eligible failed order over Policy C (95% CI `[+₹12.01, +₹18.12]`), with `874.4` wasted nudges avoided/run and `0` unsafe actions. On 3–4 hour outages with a 6-hour willingness half-life, spending the first contact budget on a 50%-acceptance alternative underperforms holding for full-rail recovery.
    - **Live default aligned:** Both the recovery executor and `/dev/simulator/seed-demo` use **`D_hold_until_resolution`** by default and automatically re-queue 30-minute rechecks so held orders resume once the incident resolves.
    - **Detector metrics (strict 1-to-1 matching with `bank` + `vpa_handle` checks, 30 held-out seeds):** Precision **`66.0%`** (`0.6595`, `66` FPs from multi-handle detections on broadcast UPI incidents), Recall (all) **`84.7%`**, Recall (detectable) **`88.7%`**, mean detection delay **`12.3 min`**.
-   - **Dev-seed sensitivity sweeps (`DEV_SEEDS = 1..10`, kept strictly separate from held-out seeds in [phase4_dev_report.json](file:///d:/Razorpay/evaluation/reports/phase4_dev_report.json)):**
+   - **Dev-seed sensitivity sweeps (`DEV_SEEDS = 1..10`, kept strictly separate from held-out seeds in [phase4_dev_report.json](evaluation/reports/phase4_dev_report.json)):**
      - `alternative_acceptance = 0.10`: `D_offer_alt` **`-₹23.83`** vs. `D_hold_until_resolution` **`+₹41.09`**
      - `mild_degradation = 0.60`: `D_offer_alt` **`-₹21.54`** vs. `D_hold_until_resolution` **`+₹3.21`**
      - `fast_decay_1h` (willingness half-life `1h`): `D_offer_alt` **`+₹18.34`** vs. `D_hold_until_resolution` **`-₹5.41`**
@@ -23,7 +23,7 @@
      - **False-incident declarations (`no_incident` → active cause):** `0 / 3` (`0.0%`) for both (via deterministic pre-gate).
      - **Missed incidents (active → `no_incident`):** `0 / 12` (`0.0%`) for both.
      - **`unclear` abstention vs. failure-to-abstain:** `rules_only` `2 / 3` recall (`33.3%` fail-to-abstain; `7 / 15 = 46.7%` unnecessary abstentions) vs. Groq **`0 / 3` recall (`100.0%` failure-to-abstain; `0 / 15` unnecessary abstentions)**.
-   - **60-Case Stress Suite (`hard_incidents_v3_60`, 10 cases per class, pre-LLM gate enabled):** Completed in [groq_vs_rules_v3.json](file:///d:/Razorpay/evaluation/reports/groq_vs_rules_v3.json):
+   - **60-Case Stress Suite (`hard_incidents_v3_60`, 10 cases per class, pre-LLM gate enabled):** Completed in [groq_vs_rules_v3.json](evaluation/reports/groq_vs_rules_v3.json):
      - **`rules_only`:** **`31 / 60` (`51.7%`)** overall accuracy (`0.03 ms`, `$0.00`), **`0 / 10` (`0.0%`)** false-incident declarations, **`0 / 40` (`0.0%`)** missed incidents, **`5 / 10` (`50.0%`)** `unclear` abstention recall (`80.0%` `human_review_required`, `50.0%` failure-to-abstain, `24 / 50 = 48.0%` unnecessary abstentions).
      - **Gated `groq:openai/gpt-oss-120b`:** **`51 / 60` (`85.0%`)** overall accuracy (`5,983 ms` mean latency, `$0.0223` total cost, `1.67%` fallback from 1 HTTP error on `v3_inc_57`, `100%` evidence validity): **`40 / 40` (`100%`)** across the 4 incident causes, **`0 / 10` (`0.0%`)** false-incident declarations (`10 / 10` caught by the pre-LLM gate), **`0 / 40` (`0.0%`)** missed incidents, **`0 / 50` (`0.0%`)** unnecessary abstentions, and **`1 / 10` (`10.0%`)** `unclear` abstention recall (`90.0%` failure-to-abstain; `30.0%` `human_review_required`, with the lone `unclear` prediction coming from `rules_fallback` on `v3_inc_57`).
 
